@@ -2,6 +2,11 @@
 
 > 8가지 기준으로 검증하고, 근거로 증명합니다.
 
+### ⬇️ 내려받기 (v1.3.2)
+**[맥 (애플 실리콘) 다운로드](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-mac-arm64.zip)** · **[윈도우 (64비트) 다운로드](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-windows-x64.zip)**
+
+받은 zip의 압축을 풀고 앱을 엽니다. 처음 열 때 경고가 나오면 [여는 방법](#내려받기)을 보세요.
+
 코드, 기획서, 논문, 글을 넣으면 전문 AI 에이전트들이 나눠서 검사하고, 어디가 왜 부족한지 근거와 함께 보여 주는 데스크톱 앱입니다. 맥과 윈도우에서 동작합니다.
 
 ![리포트 첫 화면](docs/report.png)
