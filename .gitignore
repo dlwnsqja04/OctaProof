@@ -1,0 +1,26 @@
+# 설치·빌드 결과
+node_modules/
+dist/
+release/
+out/
+
+# 키와 비밀 값은 절대 올리지 않는다
+.env
+.env.*
+*.key
+*.pem
+*-key
+*-key.*
+*secret*
+.octaproof-test-key
+
+# 검사 결과와 개인 자료
+real-results/
+리포트/
+*.log
+
+# 운영체제·편집기
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

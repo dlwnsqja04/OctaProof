@@ -1,0 +1,37 @@
+{
+  "name": "octaproof",
+  "productName": "OctaProof",
+  "version": "1.3.2",
+  "description": "프로그램, 코드, 기획서, 글을 근거와 함께 평가하는 데스크톱 QA 에이전트",
+  "author": "준범",
+  "private": true,
+  "main": "dist/main/index.cjs",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "package:mac": "npm run build && node scripts/package.mjs darwin arm64",
+    "package:mac-intel": "npm run build && node scripts/package.mjs darwin x64",
+    "package:win": "npm run build && node scripts/package.mjs win32 x64"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
