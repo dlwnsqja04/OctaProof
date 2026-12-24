@@ -1,5 +1,7 @@
 # OctaProof (옥타프루프)
 
+**한국어** · [English](#octaproof-english)
+
 > 8가지 기준으로 검증하고, 근거로 증명합니다.
 
 ### ⬇️ 내려받기 (v1.5.0)
@@ -105,33 +107,54 @@ npm run package:win        # 윈도우
 설정의 "스킬 폴더 열기"에 마크다운 파일을 넣으면 에이전트가 그 규칙도 함께 봅니다. 기본 지침은 `skills` 폴더에, 언어·분야별 지식은 `skills/knowledge` 폴더에 있습니다.
 
 ## 성능: 얼마나 잘 찾나요
-### 숨긴 버그 찾기
-기존 테스트를 모두 통과하는 작은 프로젝트에 버그 7~8개를 숨기고, 버그처럼 보이지만 정상인 코드도 함께 넣어 시험했습니다. 문제를 바꿔 가며 여덟 번 했고, 아래는 모두 저렴한 모델(gpt-6-luna)로 **처음 풀었을 때**의 결과입니다. 답을 보고 고친 뒤 다시 푼 결과는 넣지 않았습니다.
+### 시험한 방법
+1. **제대로 동작하는 작은 프로젝트를 만듭니다.** 실제로 쓸 법한 프로그램을 주제로 정했습니다.
+2. **버그를 7~8개 숨깁니다.** 숨긴 뒤에도 프로젝트에 원래 있던 테스트는 모두 통과합니다. 그래서 테스트만 돌려서는 버그가 있는지 알 수 없습니다. 버그처럼 보이지만 정상인 코드도 함께 넣습니다.
+3. **OctaProof에 정답을 알려 주지 않고 검사시킵니다.** 저렴한 모델(gpt-6-luna)을 썼습니다.
+4. **처음 풀었을 때의 결과만 셉니다.** 답을 보고 고친 뒤 다시 푼 결과는 넣지 않았습니다.
 
-| 시험 | 앱 버전 | 찾은 버그 |
-|---|---|---|
-| 공방 예약 (Python) | 1.2.7 | 7개 중 5개 |
-| 스터디카페 (TypeScript) | 1.2.9 | 7개 중 6개 |
-| 무인택배함 (Python, 두 파일을 함께 봐야 보이는 버그만) | 1.2.10 | 7개 중 6개 |
-| 도서 대출 (Java) | 1.3.3 | 7개 중 7개 |
-| 기록 저장소 (Python 저장 엔진) | 1.3.4 | 8개 중 7개 |
-| 동시 편집 (TypeScript 동시 편집 엔진) | 1.3.4 | 8개 중 6개 |
-| 수식 시트 (Python 수식 계산기) | 1.3.6 | 8개 중 7개 |
-| 거래소 체결 (TypeScript), **규칙을 실제로 실행** | 1.4.1 | **8개 중 8개** |
-| **합계** | | **60개 중 52개** |
+시험용 프로젝트와 숨긴 버그는 AI 코딩 도구 Claude와 함께 만들었습니다.
 
-- **실제 실행을 넣은 이유:** 수식 시트에서 놓친 버그는 AI가 규칙을 두 번 계산해 두 번 다 틀리게 계산한 것이었습니다. 그래서 1.4.0부터 코드를 직접 돌려 확인하는 기능을 넣었습니다.
+### 결과: 숨긴 버그 60개 중 52개 (87%)
+![숨긴 버그를 종류별로 나눠 찾은 수와 놓친 수를 보여 주는 막대그래프](docs/performance.png)
+
+파란 칸은 찾은 버그, 회색 칸은 놓친 버그입니다. 주황 칸은 일부러 숨기지 않았는데 찾아낸 오류입니다. 종류는 버그의 원인을 기준으로 하나씩만 골라 나눴습니다.
+
+### 시험에 쓴 프로젝트
+| 프로젝트 | 어떤 프로그램인가 | 숨긴 버그의 예 | 앱 버전 | 찾은 버그 |
+|---|---|---|---|---|
+| **공방 예약** (Python) | 작은 공방의 수업 예약, 할인, 환불, 강사 정산을 처리합니다. | 한 공방의 쿠폰이 다른 공방에서도 할인됨 | 1.2.7 | 7개 중 5개 |
+| **스터디카페** (TypeScript) | 이용권, 충전금, 쿠폰, 좌석, 근무표를 관리합니다. | 1만 원으로 7천 원 결제가 두 번 됨 | 1.2.9 | 7개 중 6개 |
+| **무인택배함** (Python) | 건물 입구 택배함의 보관, 알림, 수령, 요금을 맡습니다. 두 파일을 함께 봐야 보이는 버그만 숨겼습니다. | 1층 2번 칸을 2층 1번으로 안내함 | 1.2.10 | 7개 중 6개 |
+| **도서 대출** (Java) | 작은 도서관의 대출, 반납, 연장, 예약, 연체료를 처리합니다. | 연장하면 반납 예정일이 오히려 당겨짐 | 1.3.3 | 7개 중 7개 |
+| **기록 저장소** (Python) | 프로그램 안에 넣어 쓰는 작은 데이터베이스입니다. 갑자기 꺼져도 저장한 내용이 남아야 합니다. | 지운 값이 파일을 합친 뒤 되살아남 | 1.3.4 | 8개 중 7개 |
+| **동시 편집** (TypeScript) | 여러 사람이 한 문서를 같이 고칠 때 서로의 변경을 맞춥니다. | 이모지를 넣고 되돌리면 글자 위치가 어긋남 | 1.3.4 | 8개 중 6개 |
+| **수식 시트** (Python) | 엑셀처럼 수식을 넣은 표를 계산합니다. | 셀을 비워도 그 셀을 쓰는 수식이 옛 값을 보여 줌 | 1.3.6 | 8개 중 7개 |
+| **거래소 체결** (TypeScript) | 한 종목의 매수·매도 주문을 받아 가격과 순서에 맞게 체결합니다. 규칙을 실제로 실행하는 기능을 켜고 검사했습니다. | 나눠 체결하면 수수료 3원이 0원이 됨 | 1.4.1 | **8개 중 8개** |
+
+- **실제 실행을 넣은 이유:** 수식 시트에서 놓친 버그는 AI가 규칙을 두 번 계산해 두 번 다 틀리게 계산한 것이었습니다. 그래서 1.4.0부터 코드를 직접 돌려 확인하는 기능을 넣었고, 그 뒤 처음 보는 거래소 체결에서는 모두 찾았습니다.
 - **틀린 지적도 있었습니다:** 동시 편집에서 맞는 코드를 버그라고 한 것이 1건, 도서 대출과 거래소 체결에서 있는 테스트를 없다고 한 것이 1건씩입니다. 거래소 체결에서는 현실에서 거의 생기지 않는 문제를 심각하다고 과장한 것도 1건 있었습니다.
 
-### 만든 사람도 몰랐던 버그
-- **시험지를 만든 쪽도 모르던 버그를 찾았습니다.** 공방 예약 시험에서 일부러 숨긴 7개와 별개로, 영업시간이 아닌 새벽에도 예약이 확정되는 버그를 찾아냈습니다. 문제를 낸 쪽이 의도하지 않은 실제 버그였습니다. 거래소 체결 시험에서도 문서대로면 취소돼야 할 주문이 거절되는 문제를 숨긴 8개와 별개로 찾았고, 직접 실행해 확인했습니다.
-- **실제 프로젝트에서도 찾았습니다.** 직접 만든 다른 프로젝트(F1 AI Race Engineer)를 검사해, 폭우 상황에서 타이어 안내가 빠지는 버그를 찾았습니다. 이때 나온 기능 지적 16건을 코드와 하나씩 대조해 보니 12건이 맞고, 3건은 애매하고, 1건은 틀렸습니다.
+### 만든 쪽도 몰랐던 오류 5개
+일부러 숨긴 버그와 별개로 찾아낸 오류입니다. 시험용 프로젝트에서 나온 4개는 문제를 낸 쪽도 모르고 있었습니다.
 
-작은 프로젝트 몇 개로 확인한 결과라 일반적인 성능으로 볼 수는 없습니다. 다른 사람이 만든 코드로는 아직 확인하지 못했습니다.
+| 오류 | 어디서 |
+|---|---|
+| 영업시간이 아닌 새벽에도 예약이 확정됨 | 공방 예약 |
+| 주문 수량을 0으로 바꾸면 취소돼야 하는데 거절함 | 거래소 체결 |
+| 저장한 값의 종류가 다시 열면 바뀜 (튜플이 리스트가 됨) | 기록 저장소 |
+| 저장한 뒤 원본을 고치면 저장소 안의 값까지 바뀜 | 기록 저장소 |
+| 폭우인데 비 타이어로 바꾸라는 안내가 빠짐 | F1 AI Race Engineer |
+
+[F1 AI Race Engineer](https://github.com/dlwnsqja04/F1_AI_Race_Engineer)는 시험용이 아니라 직접 만든 실제 프로젝트로, F1 25 게임의 주행 데이터를 받아 드라이버에게 전략을 알려 주는 앱입니다. 이 프로젝트에서 나온 기능 지적 16건을 코드와 하나씩 대조해 보니 12건이 맞고, 3건은 애매하고, 1건은 틀렸습니다.
+
+### 이 결과를 볼 때 주의할 점
+- 시험마다 문제의 난이도와 앱 버전이 달라서, 점수를 서로 비교해 실력이 올랐다고 말할 수는 없습니다.
+- 작은 프로젝트 몇 개로 확인한 결과라 일반적인 성능으로 볼 수 없습니다. 다른 사람이 만든 코드로는 아직 확인하지 못했습니다.
 
 ## 현재 한계
 - **AI의 결과는 실행할 때마다 달라질 수 있습니다.** 같은 자료도 점수가 다르게 나올 수 있습니다.
-- 실제 실행은 한 번의 시험으로만 확인했습니다. 화면, 서버, 외부 서비스가 있어야 하는 규칙은 실행하지 못합니다.
+- 실제 실행은 적은 수의 시험으로만 확인했습니다. 화면, 서버, 외부 서비스가 있어야 하는 규칙은 실행하지 못합니다.
 - 예상 요금은 참고용입니다. 큰 프로젝트에서는 더 어긋날 수 있고, 요금을 모르는 모델은 토큰 수만 보여 줍니다.
 - 검증 에이전트가 맞는 지적을 틀렸다고 판단해 빼는 경우가 있습니다. 뺀 지적과 이유는 리포트에 남으니 함께 확인하세요.
 - 실행 테스트의 화면 조작은 웹 프로그램만 지원합니다.
@@ -152,3 +175,192 @@ npm run package:win        # 윈도우
 | `skills/knowledge` | 언어와 분야별 전문 지식 |
 
 Electron, React, TypeScript로 만들었습니다.
+
+---
+
+# OctaProof (English)
+
+> Checked against eight criteria, proven with evidence.
+
+### ⬇️ Download (v1.5.0)
+**[Mac (Apple silicon)](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-mac-arm64.zip)** · **[Windows (64-bit)](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-windows-x64.zip)**
+
+Unzip the file and open the app. If you see a warning the first time, read [how to open it](#installing). The app's interface and reports are in Korean.
+
+OctaProof is a desktop app for Mac and Windows. Give it code, a product plan, a research paper or any other text, and a team of specialist AI agents reviews it and shows what is weak and why, with evidence.
+
+![First screen of a report](docs/report.png)
+
+![Strengths, weaknesses and what to fix first](docs/findings.png)
+
+![Table comparing what the documentation promises with what the code actually does when run](docs/executed.png)
+
+## What it does
+- **Balance at a glance:** Scores features, code quality, stability, security, tests, dependencies, performance and match with the plan, and draws them as a polygon chart. Plans, papers and other text are judged by criteria that suit them.
+- **Findings need evidence:** Every AI finding quotes the file and line. If the quoted text is not in your material, the finding is thrown away.
+- **How to fix it:** Each deduction explains why it is a problem and how to fix it, and the app lists what to fix first.
+- **Runs the rules for real (optional):** Instead of only reasoning about what the documentation promises, the AI writes small test scripts, runs your code and compares the results.
+- **Estimated cost:** Shows a range of tokens and cost before a review starts, and what each step actually used when it ends.
+- **Compare reviews:** Review again after making changes to see which problems were solved and which are new.
+- **Export:** Saves reports as PDF or Markdown, including the findings that were rejected, the reasons, and usage.
+
+## How a review works
+1. **Rule checks:** These work without AI. They find problems that follow a pattern, such as secrets in code, empty exception handlers and missing lock files.
+2. **16 specialist agents:** Security, stability and features, rule calculation, rule execution, links between files, missed problems, code structure, performance, tests, plan matching, plan review, requirements, paper experiments, paper structure, writing review and run testing.
+3. **26 knowledge packs:** Common problems by language and field, such as Python, JavaScript, Java, Go, C/C++, React, machine learning, and money and time calculations. Only the ones that fit your material are used.
+4. **Rule calculation:** For each rule in the documentation, an agent follows the code with real values and reports any result that differs from the promise. The calculations appear in the report. You can choose to have them calculated a second time.
+5. **Rule execution (optional):** An agent writes test scripts and runs your code in a temporary copy. Results come from the program's output, not from what the AI wrote. Supports Python and JavaScript/TypeScript, and needs Python 3 or Node.js 22.15 or later on your computer. Off by default.
+6. **Verification agent:** Checks the other agents' findings again and removes the wrong ones. Removed findings and the reasons stay in the report.
+7. **Direct run (optional):** Runs your project's tests and build, and clicks through web apps in a built-in browser.
+
+### The AI does not set the score
+The AI only judges how serious a problem is. Fixed rules calculate the score.
+
+| Severity | Deduction |
+|---|---|
+| Critical | 20 points |
+| Major | 12 points |
+| Minor | 5 points |
+
+- From the fourth problem in one category, deductions get smaller, so that the number of problems alone does not bring the score to 0.
+- If a key category such as features, stability or security is low, the overall score can be at most 25 points above it. This keeps good results elsewhere from hiding a key problem.
+
+## What you can review
+| Type | Formats |
+|---|---|
+| Code | Folders or files. Python, JavaScript/TypeScript, Java/Kotlin, Go, Rust, C/C++, C#, Swift, PHP, Ruby and more, plus Jupyter notebooks (.ipynb) |
+| Documents | PDF, DOCX, PPTX, HWPX, MD, TXT |
+| Text | Paste it directly into the app |
+
+If you add code and a plan together, the app also checks whether the code matches the plan.
+
+## Installing
+Download the file for your computer from [Releases](https://github.com/dlwnsqja04/OctaProof/releases/latest) and unzip it.
+
+| Computer | File |
+|---|---|
+| Mac (Apple silicon, M1 or later) | `OctaProof-mac-arm64.zip` |
+| Windows (64-bit) | `OctaProof-windows-x64.zip` |
+
+**If you see a warning the first time**
+The app is not signed with a paid developer certificate, so a warning appears the first time you open it.
+- Mac: Open the app once to see the warning, then go to System Settings → Privacy & Security → "Open Anyway"
+- Windows: In the blue warning window, choose More info → Run anyway
+
+On an Intel Mac, you can build the app yourself by following [Getting started](#getting-started).
+
+## Getting started
+You can run the app or build it from source.
+
+**What you need**
+- Node.js 22.12 or later
+- For AI analysis, an API key from Claude (Anthropic), OpenAI or Gemini. Rule checks work without a key.
+
+```
+git clone https://github.com/dlwnsqja04/OctaProof.git
+cd OctaProof
+npm install
+npm start
+```
+
+When the app opens, choose an AI company in **Settings (설정)** and add your API key. The list of available models is loaded with that key.
+
+**Building the app**
+```
+npm run package:mac        # Mac (Apple silicon)
+npm run package:mac-intel  # Mac (Intel)
+npm run package:win        # Windows
+```
+The app and zip file are created in the `release` folder. If you see a warning the first time, follow the steps in [Installing](#installing).
+
+## API keys and your material
+- **API keys are protected by your operating system's encrypted storage:** Keychain on Mac and DPAPI on Windows. There are no keys in this repository's code or settings, and the app does not save keys as plain text files.
+- **Reports are stored only on your computer.** There is no server that collects them.
+- **When AI analysis is on, the code and documents you add are sent to the AI company you chose in Settings.** Values that look like keys or passwords are hidden first, and the contents of `.env` files are not sent. With a free Gemini key, what you send may be used to improve Google products, so use a paid key for anything that must stay private.
+- **"Direct run" runs on your computer without isolation.** Use it only with code you trust.
+- **Rule execution uses a temporary copy, not your original files.** It does not copy `.env` or key files, and stops each run after 20 seconds. For JavaScript, and on Mac, writing outside the temporary folder is blocked. If it could not be blocked, the report says so. This is still not full isolation, so use it only with code you trust.
+- You pay API fees directly to the AI company. Reviewing a small project (about 10 files) with a low-cost model cost about $0.04 to $0.10. Rule execution costs more.
+
+## Adding your own rules
+Put Markdown files in the folder that opens from "Open skills folder (스킬 폴더 열기)" in Settings, and the agents will follow those rules too. The built-in instructions are in `skills`, and the language and field knowledge is in `skills/knowledge`.
+
+## Performance: how well does it find bugs?
+### How it was tested
+1. **Build a small project that works correctly.** Each one is based on a program people might really use.
+2. **Hide 7 or 8 bugs in it.** The project's own tests still pass, so running the tests does not reveal that there are bugs. Correct code that looks like a bug is added too.
+3. **Have OctaProof review it without the answers.** A low-cost model (gpt-6-luna) was used.
+4. **Count only the first attempt.** Later attempts, made after improving the app with the answers in hand, are not included.
+
+The test projects and hidden bugs were made together with Claude, an AI coding tool.
+
+### Result: 52 of 60 hidden bugs found (87%)
+![Bar chart of hidden bugs found and missed, by type of bug](docs/performance.png)
+
+Blue squares are bugs that were found and gray squares are bugs that were missed. Orange squares are errors that were found although nobody had hidden them. Each bug is counted under one type, based on its cause. From top to bottom, the types are:
+
+| Type of bug | Example reproduced in a test | Found |
+|---|---|---|
+| Money and number calculation | A fee of 3 won became 0 when an order was filled in parts | 9 of 11 |
+| Files that disagree with each other | Locker 2 on floor 1 was announced as locker 1 on floor 2 | 7 of 9 |
+| Dates and time | Extending by one month from January 31 gave March 3 | 6 of 7 |
+| Old values left over or mixed in | Monday's staff appeared on every day | 6 of 7 |
+| Saving and recovery | A deleted value came back after files were merged | 7 of 7 |
+| Comparisons and conditions | An order at the same price was filled when it should have been refused | 7 of 7 |
+| Simultaneous work and order of processing | 10,000 won paid for two purchases of 7,000 won | 5 of 6 |
+| Canceling, changing and undoing | Money stayed locked after an order was canceled automatically | 5 of 6 |
+
+### The test projects
+| Project | What it is | Example of a hidden bug | App version | Found |
+|---|---|---|---|---|
+| **Workshop booking** (Python) | Handles class bookings, discounts, refunds and teacher payments for a small craft workshop. | One workshop's coupon also worked at another workshop | 1.2.7 | 5 of 7 |
+| **Study cafe** (TypeScript) | Manages passes, prepaid balance, coupons, seats and staff schedules. | 10,000 won paid for two purchases of 7,000 won | 1.2.9 | 6 of 7 |
+| **Parcel lockers** (Python) | Handles storage, notifications, pickup and fees for lockers at a building entrance. It contains only bugs that show up when two files are read together. | Locker 2 on floor 1 was announced as locker 1 on floor 2 | 1.2.10 | 6 of 7 |
+| **Library loans** (Java) | Handles loans, returns, renewals, reservations and late fees for a small library. | Renewing a book moved its due date earlier | 1.3.3 | 7 of 7 |
+| **Record store** (Python) | A small database used inside a program. Saved data must survive a sudden shutdown. | A deleted value came back after files were merged | 1.3.4 | 7 of 8 |
+| **Collaborative editing** (TypeScript) | Combines changes when several people edit one document at the same time. | Undoing after adding an emoji shifted text positions | 1.3.4 | 6 of 8 |
+| **Formula sheet** (Python) | Calculates a table with formulas, like Excel. | Clearing a cell left old values in formulas that used it | 1.3.6 | 7 of 8 |
+| **Order matching** (TypeScript) | Matches buy and sell orders for one stock by price and order of arrival. Reviewed with rule execution on. | A fee of 3 won became 0 when an order was filled in parts | 1.4.1 | **8 of 8** |
+
+- **Why rule execution was added:** In the formula sheet, the AI calculated one rule twice and got it wrong both times, so it missed that bug. Version 1.4.0 added running the code for real. In order matching, a new project tested after that, it found every bug.
+- **There were wrong findings too:** One finding in collaborative editing called correct code a bug. Library loans and order matching each had one finding that said tests were missing when they were not. In order matching, one more finding called a problem critical although it would almost never happen in practice.
+
+### Five errors even the makers did not know about
+These were found in addition to the hidden bugs. The makers of the tests did not know about the four in the test projects.
+
+| Error | Where |
+|---|---|
+| Bookings were confirmed even at dawn, outside opening hours | Workshop booking |
+| Changing an order's quantity to 0 was refused when it should have canceled the order | Order matching |
+| A saved value changed type after reopening (a tuple became a list) | Record store |
+| Editing the original after saving also changed the value inside the store | Record store |
+| The advice to switch to rain tires was missing in heavy rain | F1 AI Race Engineer |
+
+[F1 AI Race Engineer](https://github.com/dlwnsqja04/F1_AI_Race_Engineer) is not a test project. It is a real project of mine that reads driving data from the game F1 25 and gives the driver strategy advice. I checked its 16 feature findings against the code one by one: 12 were right, 3 were unclear and 1 was wrong.
+
+### Keep in mind
+- The tests differ in difficulty and app version, so the scores cannot be compared with each other to show improvement.
+- These results come from a few small projects and do not show performance in general. The app has not been tested yet on code written by other people.
+
+## Current limits
+- **AI results can change from run to run.** The same material can get a different score.
+- Rule execution has been confirmed in only a small number of tests. It cannot run rules that need a screen, a server or an outside service.
+- The estimated cost is only a guide. It can be further off for large projects, and models with unknown prices show tokens only.
+- The verification agent sometimes removes a correct finding. Removed findings and the reasons stay in the report, so check them too.
+- Clicking through screens in a direct run works only for web apps.
+- Scanned image PDFs and old Hangul files (.hwp) cannot be read. Save them as HWPX first.
+- The Windows version has been built but not used enough on a real device.
+
+## Structure
+| Location | Role |
+|---|---|
+| `src/shared` | Criteria, score calculation, charts |
+| `src/main/analyzers` | Rule checks that work without AI |
+| `src/main/ai` | Claude, OpenAI and Gemini connections, agents, skill loading |
+| `src/main/orchestrator.ts` | Order of the review and direction of the agents |
+| `src/main/runner.ts`, `browser.ts` | Running programs and testing screens |
+| `src/main/lab.ts` | Running test scripts in a temporary copy |
+| `src/renderer` | Interface (React) |
+| `skills` | Instructions for the specialist agents |
+| `skills/knowledge` | Knowledge by language and field |
+
+Built with Electron, React and TypeScript.
