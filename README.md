@@ -4,6 +4,8 @@
 
 > 8가지 기준으로 검증하고, 근거로 증명합니다.
 
+**코드를 짜는 데는 Codex와 Claude Code를, 검사는 OctaProof로.** 구독 한도는 개발에 아껴 두고, 검사는 저렴한 모델에게 맡기세요.
+
 ### ⬇️ 내려받기 (v1.6.1)
 **[맥 (애플 실리콘) 다운로드](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-mac-arm64.zip)** · **[윈도우 (64비트) 다운로드](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-windows-x64.zip)**
 
@@ -18,6 +20,11 @@
 ![잘된 점, 부족한 점, 먼저 고칠 것](docs/findings.png)
 
 ![문서의 규칙을 실제로 실행해 약속한 결과와 비교한 표](docs/executed.png)
+
+## 왜 만들었나요
+AI 코딩 도구의 구독에는 사용 한도가 있고, 코드 검토를 시켜도 그 한도가 줄어듭니다. 2026년 12월부터는 ChatGPT와 Codex도 한도를 함께 쓰기 시작해, 검토를 자주 맡길수록 정작 개발에 쓸 몫이 모자라기 쉽습니다.
+
+OctaProof는 구독 한도 대신 따로 등록한 API 키로 검사합니다. 저렴한 모델에게 역할을 나눠 맡기고 결과를 다시 검증해서, 작은 프로젝트 하나를 검사하는 데 0.04~0.10달러 정도가 들었습니다.
 
 ## 무엇을 해 주나요
 - **균형을 한눈에:** 기능, 코드 품질, 안정성, 보안, 테스트, 의존성, 성능, 기획 일치도를 각각 점수로 매기고 다각형 그래프로 보여 줍니다. 기획서, 논문, 글은 그 종류에 맞는 기준으로 평가합니다.
@@ -185,6 +192,8 @@ Electron, React, TypeScript로 만들었습니다.
 
 > Checked against eight criteria, proven with evidence.
 
+**Write code with Codex and Claude Code. Review it with OctaProof.** Save your subscription limit for development, and leave reviews to a low-cost model.
+
 ### ⬇️ Download (v1.6.1)
 **[Mac (Apple silicon)](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-mac-arm64.zip)** · **[Windows (64-bit)](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-windows-x64.zip)**
 
@@ -199,6 +208,11 @@ OctaProof is a desktop app for Mac and Windows. Give it code, a product plan, a 
 ![Strengths, weaknesses and what to fix first](docs/findings-en.png)
 
 ![Table comparing what the documentation promises with what the code actually does when run](docs/executed-en.png)
+
+## Why I made it
+Subscriptions to AI coding tools have usage limits, and asking for a code review uses them up too. In December 2026, ChatGPT and Codex also began sharing one limit, so the more reviews you ask for, the less you have left for development.
+
+OctaProof reviews with an API key you add yourself, not with your subscription limit. It splits the work among agents running on a low-cost model and then verifies the results. Reviewing one small project cost about $0.04 to $0.10.
 
 ## What it does
 - **Balance at a glance:** Scores features, code quality, stability, security, tests, dependencies, performance and match with the plan, and draws them as a polygon chart. Plans, papers and other text are judged by criteria that suit them.
