@@ -57,7 +57,7 @@ function testCommand({ files }: CodeProject): string | undefined {
 
 let shellPath: Promise<string> | undefined;
 /** 맥에서 Finder로 연 앱은 터미널의 PATH를 물려받지 못하므로 셸에서 읽어 온다. */
-function userPath(): Promise<string> {
+export function userPath(): Promise<string> {
   if (WINDOWS) return Promise.resolve(process.env.PATH ?? '');
   return shellPath ??= new Promise((resolve) => {
     const fallback = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':');

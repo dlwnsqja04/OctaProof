@@ -40,11 +40,19 @@ export const planName = (section: Section): '기획' | '문서' => section.crite
 
 /** 먼저 고칠 순서: 치명적 문제, 실제로 잘못 동작하는 문제, 나머지. 테스트와 패키지 목록이 없는 것은 버그보다 뒤에 둔다. */
 /** 약속과 다른 것, 확인이 필요한 것, 같은 것 순서 */
+/** 표의 값이 어떻게 나왔는지. 실행한 것과 AI가 계산한 것을 섞어 말하지 않는다. */
+export const traceNote = (traces: Trace[], rechecked = true) => {
+  const ran = traces.filter((t) => t.ran).length;
+  const reckoned = !rechecked ? 'AI가 코드를 따라가며 한 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 검증·최종 지적과 어긋나면 확인 필요로 표시합니다.' : 'AI가 코드를 따라가며 두 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 두 번의 결과가 다르거나 검증·최종 지적과 어긋나면 확인 필요로 표시합니다.';
+  if (!ran) return reckoned;
+  return `"실행함"은 AI가 쓴 확인용 코드로 프로젝트의 코드를 실제로 실행해 나온 값입니다.${ran < traces.length ? ` 나머지는 ${reckoned}` : ''}`;
+};
 export const orderTraces = (traces: Trace[]) => [...traces].sort((a, b) => rankTrace(a) - rankTrace(b));
 const rankTrace = (t: Trace) => t.disputed ? 1 : t.matches ? 2 : 0;
 export function traceSummary(traces: Trace[]): string {
   const disputed = traces.filter((t) => t.disputed).length;
-  return `${traces.length}건 중 ${traces.filter((t) => !t.matches && !t.disputed).length}건이 약속과 다름${disputed ? `, ${disputed}건은 확인 필요` : ''}`;
+  const ran = traces.filter((t) => t.ran).length;
+  return `${traces.length}건 중 ${traces.filter((t) => !t.matches && !t.disputed).length}건이 약속과 다름${disputed ? `, ${disputed}건은 확인 필요` : ''}${ran ? `, ${ran}건은 실제로 실행` : ''}`;
 }
 
 export function byUrgency(a: Finding, b: Finding): number {

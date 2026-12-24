@@ -9,7 +9,7 @@ import { createClient } from './ai/index.ts';
 import { ensureUserSkillFolder, loadKnowledge, loadSkills } from './ai/skills.ts';
 import { createBrowser } from './browser.ts';
 import { toHtml, toMarkdown } from './export.ts';
-import { inspectMany, inspectPath, inspectText, projectKey } from './intake.ts';
+import { inspectMany, inspectPath, inspectText, projectKey, measureItems } from './intake.ts';
 import { migrateOldData } from './migrate.ts';
 import { renderPdfPages } from './pdf-images.ts';
 import { inspectAll } from './orchestrator.ts';
@@ -77,6 +77,12 @@ function register() {
   handle('inspect', (paths: string[]) => { if (!Array.isArray(paths) || paths.length > 30 || !paths.every((p) => isText(p, 4096))) throw new Error('한 번에 30개까지 넣을 수 있습니다.'); return inspectMany(paths); });
   handle('inspect-text', (name: string, text: string) => inspectText(name, text));
   handle('commands', async (items: InputItem[]) => detectCommands(await validateItems(items)));
+  handle('measure', async (items: InputItem[]) => {
+    const { provider, providers } = await settings.view();
+    const { model } = providers[provider];
+    const past = (await reports.all()).filter((r) => r.ai.model === model && r.ai.size && r.ai.options);
+    return { size: await measureItems(await validateItems(items)), history: past.slice(0, 5).map(({ ai }) => ({ size: ai.size!, options: ai.options!, input: ai.inputTokens, cached: ai.cachedTokens ?? 0, output: ai.outputTokens })) };
+  });
   handle('start', start);
   handle('cancel', () => { current?.controller.abort(new Error('사용자가 검사를 중지했습니다.')); });
   handle('current', () => current?.progress ?? null);
@@ -117,7 +123,7 @@ async function start(request: StartRequest): Promise<string> {
     const { model } = providers[provider];
     const [knowledge, built, user, previous] = await Promise.all([loadKnowledge(path.join(ROOT, 'skills', 'knowledge')), loadSkills(path.join(ROOT, 'skills')), loadSkills(userSkills), previousReport(request.previousId, items)]);
     const controller = new AbortController();
-    const clean: StartRequest = { items, focus: String(request.focus ?? '').slice(0, 5000), useAi: Boolean(apiKey), checkDependencies: Boolean(request.checkDependencies), commandIds: [...allowed], localUrl: String(request.localUrl ?? '').slice(0, 500) };
+    const clean: StartRequest = { items, focus: String(request.focus ?? '').slice(0, 5000), useAi: Boolean(apiKey), checkDependencies: Boolean(request.checkDependencies), probe: Boolean(apiKey) && request.probe === true, recheck: request.recheck !== false, estimate: typeof request.estimate === 'string' ? request.estimate.slice(0, 100) : undefined, commandIds: [...allowed], localUrl: String(request.localUrl ?? '').slice(0, 500) };
     return await new Promise<string>((resolve, reject) => {
       let last: Progress | undefined;
       const publish = (progress: Progress) => { current = { progress, controller }; window?.webContents.send('progress', progress); resolve(progress.runId); };

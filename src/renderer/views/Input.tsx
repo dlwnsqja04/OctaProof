@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { CRITERIA, KIND_NAME } from '../../shared/criteria.ts';
+import { estimate, estimateText, type UsageSample } from '../../shared/cost.ts';
 import { PROVIDERS } from '../../shared/providers.ts';
 import type { ItemKind, Picked, RunCommand, Settings } from '../../shared/types.ts';
 import type { Draft } from '../App.tsx';
@@ -17,23 +18,40 @@ export function InputView({ draft, setDraft, settings, running, onError, onSetti
   const [chosen, setChosen] = useState<string[]>([]);
   const [localUrl, setLocalUrl] = useState('');
   const [execute, setExecute] = useState(false);
+  const [probe, setProbe] = useState(false);
+  /** 직접 고르기 전에는 실제 실행을 켰는지에 따라 정한다. */
+  const [recheckChoice, setRecheck] = useState<boolean | null>(null);
+  const [measured, setMeasured] = useState<{ size: number; history: UsageSample[] } | null>(null);
   const pasteName = useRef<HTMLInputElement>(null);
   const kinds = (['code', 'plan', 'paper', 'doc'] as ItemKind[]).filter((kind) => items.some((i) => i.kind === kind));
   const hasCode = kinds.includes('code');
   const codeKey = items.filter((i) => i.kind === 'code').map((i) => i.path).join('\n');
   const hasKey = Boolean(settings?.providers[settings.provider].hasKey);
   const ai = useAi && hasKey;
+  const recheck = recheckChoice ?? !probe;
+  const model = settings ? settings.providers[settings.provider].model : '';
+  const expected = ai && measured ? estimate(model, measured.size, hasCode, { probe, recheck }, measured.history) : null;
+  const itemKey = items.map((i) => i.id).join();
 
   useEffect(() => {
     let live = true;
     // 다른 코드로 바뀌면 실행 동의도 처음부터 다시 받는다.
     setChosen([]);
     setExecute(false);
+    setProbe(false);
+    setRecheck(null);
     if (!codeKey) { setCommands([]); return; }
     window.qa.commands(items.filter((i) => i.kind === 'code')).then((found) => { if (live) setCommands(found); }).catch((e: Error) => onError(e.message));
     return () => { live = false; };
     // 코드 폴더가 바뀔 때만 다시 찾는다.
   }, [codeKey]);
+  useEffect(() => {
+    let live = true;
+    setMeasured(null);
+    // 예상은 참고용이라 크기를 재지 못해도 검사를 막지 않는다.
+    if (items.length && ai) window.qa.measure(items).then((found) => { if (live) setMeasured(found); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [itemKey, ai, model]);
   useEffect(() => { if (paste) pasteName.current?.focus(); }, [paste !== null]);
 
   const add = async (load: () => Promise<Picked>) => {
@@ -55,7 +73,7 @@ export function InputView({ draft, setDraft, settings, running, onError, onSetti
   const start = async () => {
     setBusy(true);
     onError('');
-    try { await window.qa.start({ previousId: draft.again?.id, items, focus, useAi: ai, checkDependencies: hasCode && checkDependencies, commandIds: hasCode && execute ? chosen : [], localUrl: hasCode && execute ? localUrl : '' }); onStarted(); } catch (error) { onError((error as Error).message); } finally { setBusy(false); }
+    try { await window.qa.start({ previousId: draft.again?.id, items, focus, useAi: ai, checkDependencies: hasCode && checkDependencies, probe: hasCode && ai && probe, recheck, estimate: expected ? estimateText(expected) : undefined, commandIds: hasCode && execute ? chosen : [], localUrl: hasCode && execute ? localUrl : '' }); onStarted(); } catch (error) { onError((error as Error).message); } finally { setBusy(false); }
   };
 
   return (
@@ -94,7 +112,11 @@ export function InputView({ draft, setDraft, settings, running, onError, onSetti
             {!commands.length && <small>이 코드에서는 실행할 명령을 찾지 못했습니다. 켜 둔 웹 프로그램이 있으면 주소를 적어 주세요.</small>}
             <label className="field">이미 켜 둔 프로그램 주소 (선택)<input value={localUrl} placeholder="http://localhost:3000" onChange={(e) => setLocalUrl(e.target.value)} /></label>
           </div>}
+          {hasCode && <label className="check"><input type="checkbox" checked={ai && probe} disabled={!ai} onChange={(e) => setProbe(e.target.checked)} /><span><strong>규칙을 실제로 실행해 확인</strong><small>{!ai ? '정밀 분석을 켜면 쓸 수 있습니다' : probe ? 'AI가 쓴 확인용 코드를 임시 복사본에서 실행합니다. 시간과 요금이 더 듭니다' : '끄면 규칙을 AI가 머리로 계산합니다'}</small></span></label>}
+          {hasCode && ai && probe && <div className="execute"><p className="warn">원본은 고치지 않지만 완전히 격리되지는 않습니다. 직접 만들었거나 믿을 수 있는 코드만 실행하세요. Python과 JavaScript·TypeScript를 지원합니다.</p></div>}
+          {hasCode && ai && <label className="check"><input type="checkbox" checked={recheck} onChange={(e) => setRecheck(e.target.checked)} /><span><strong>규칙을 한 번 더 계산해 확인</strong><small>{probe ? '실제로 실행하면 없어도 됩니다. 끄면 토큰을 아낍니다' : recheck ? 'AI가 처음부터 다시 계산해 틀린 계산을 찾습니다' : '끄면 토큰을 아끼지만 계산 실수를 놓칠 수 있습니다'}</small></span></label>}
           <div className="criteria">{kinds.map((kind) => <p key={kind}><strong>{KIND_NAME[kind]} 평가 {CRITERIA[kind].length}가지</strong><br />{CRITERIA[kind].map((c) => c.name).join(', ')}</p>)}</div>
+          {ai && <p className="estimate" aria-live="polite">{expected ? <><strong>예상 {estimateText(expected)}</strong><small>{expected.from ? `지난 검사 ${expected.from}번의 사용량으로 예상했습니다.` : '시험 검사로 만든 기준입니다. 검사할수록 더 잘 맞습니다.'} 실제와 다를 수 있습니다.{!expected.dollars && ' 이 모델의 요금은 몰라 토큰 수만 보여 줍니다.'}</small></> : <small>{!measured ? '예상 사용량을 계산하고 있습니다' : '글과 문서만 검사할 때는 사용량을 예상하지 못합니다.'}</small>}</p>}
           <button type="button" className="primary large" disabled={busy || running} onClick={() => void start()}>{running ? '다른 검사가 진행 중입니다' : '검사 시작'}</button>
         </section>
       </div>}

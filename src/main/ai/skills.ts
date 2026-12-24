@@ -63,7 +63,7 @@ agent: security
 - 모든 API는 requireLogin을 거쳐야 합니다. 없으면 critical로 보고합니다.
 
 위처럼 작성합니다. agent에 쓸 수 있는 값:
-security(보안), stability(안정성·기능), rules(규칙 계산), contracts(파일 사이의 연결), second(놓친 문제 탐색), quality(코드 구조), performance(성능), tests(테스트),
+security(보안), stability(안정성·기능), rules(규칙 계산), probe(실행 확인), contracts(파일 사이의 연결), second(놓친 문제 탐색), quality(코드 구조), performance(성능), tests(테스트),
 alignment(기획 대조), plan(기획 검토), plan_spec(요구사항), paper(논문 실험), paper_review(논문 구성), doc(글 검토), runtime(실행 테스트), verify(검증)
 `;
 

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { makeFinding } from '../../shared/scoring.ts';
 import type { Finding, Location } from '../../shared/types.ts';
-import type { CodeFile, CodeProject } from '../intake.ts';
+import { isLockFile, type CodeFile, type CodeProject } from '../intake.ts';
 
 export interface Package { ecosystem: 'npm' | 'PyPI'; name: string; version: string; file: string }
 interface Manifest { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; scripts?: Record<string, string>; workspaces?: unknown }
@@ -44,7 +44,7 @@ export function analyzeDependencies(project: CodeProject): { evaluated: boolean;
         const exact = locked ?? /^\d+\.\d+\.\d+[\w.-]*$/.exec(version)?.[0];
         if (exact) packages.push({ ecosystem: 'npm', name, version: exact, file: file.path });
       }
-      const scope = project.files.filter((f) => f !== file && (directory === '.' || f.path.startsWith(`${directory}/`)) && !/lock|\.md$/.test(f.path)).map((f) => f.text).join('\n') + JSON.stringify(manifest.scripts ?? {});
+      const scope = project.files.filter((f) => f !== file && (directory === '.' || f.path.startsWith(`${directory}/`)) && !isLockFile(f.path) && !f.path.endsWith('.md')).map((f) => f.text).join('\n') + JSON.stringify(manifest.scripts ?? {});
       for (const name of Object.keys(manifest.dependencies ?? {})) if (!IMPLICIT.test(name) && !scope.includes(name)) unused.push({ name, where: { file: file.path, line: lineOf(file, name) } });
     } else if (base === 'requirements.txt') {
       file.lines.forEach((raw, index) => {

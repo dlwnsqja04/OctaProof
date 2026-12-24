@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { KIND_NAME, placeName } from '../../shared/criteria.ts';
-import { byUrgency, orderTraces, planName, traceSummary } from '../../shared/scoring.ts';
+import { byUrgency, orderTraces, planName, traceNote, traceSummary } from '../../shared/scoring.ts';
+import { stageRows, usageText } from '../../shared/cost.ts';
 import { radarSvg } from '../../shared/radar.ts';
 import { Text } from './Text.tsx';
 import type { Location, Report } from '../../shared/types.ts';
@@ -38,8 +39,8 @@ export function ReportView({ report, onDetail, onAgain, onDelete, onError }: Pro
       </section>
       {section.mismatches.length > 0 && <section><h2>{planName(section) === '기획' ? '기획과' : '문서와'} 실제가 다른 곳</h2>{section.mismatches.map((m, i) => <div className="mismatch" key={i}><div><small>{m.planWhere}</small><strong>{m.plan}</strong></div><div><small>{m.codeWhere}</small><strong>{m.code}</strong></div></div>)}</section>}
       {Boolean(section.traces?.length) && <details className="traces"><summary>규칙을 실제 값으로 계산해 봄: {traceSummary(section.traces!)}</summary>
-        <table><thead><tr><th>규칙</th><th>넣은 값</th><th>약속한 결과</th><th>실제 결과</th></tr></thead><tbody>{orderTraces(section.traces!).map((t, i) => <tr key={i} data-wrong={!t.matches || Boolean(t.disputed)}><td><Text>{t.rule}</Text></td><td><Text>{t.input}</Text></td><td><Text>{t.expected}</Text></td><td><Text>{t.actual}</Text>{t.disputed ? <><strong> 확인 필요</strong><small>다시 계산한 결과: <Text>{t.recheck ?? ''}</Text></small></> : !t.matches && <strong> 다름</strong>}</td></tr>)}</tbody></table>
-        <p><small>AI가 코드를 따라가며 두 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 두 번의 결과가 다르면 "확인 필요"로 표시합니다.</small></p></details>}
+        <table><thead><tr><th>규칙</th><th>넣은 값</th><th>약속한 결과</th><th>실제 결과</th></tr></thead><tbody>{orderTraces(section.traces!).map((t, i) => <tr key={i} data-wrong={!t.matches || Boolean(t.disputed)}><td><Text>{t.rule}</Text></td><td><Text>{t.input}</Text></td><td><Text>{t.expected}</Text></td><td><Text>{t.actual}</Text>{t.disputed ? <><strong> 확인 필요</strong><small>{t.doubt ? '검증의 판단: ' : t.recheck ? '다시 계산한 결과: ' : '한 번만 계산한 결과입니다.'}<Text>{t.doubt ?? t.recheck ?? ''}</Text></small></> : !t.matches && <strong> 다름</strong>}{t.ran && <small>실행함</small>}</td></tr>)}</tbody></table>
+        <p><small>{traceNote(section.traces!, report.ai.options?.recheck)}</small></p></details>}
       <section className="three">
         <div><h2>잘된 점</h2>{section.strengths.length ? section.strengths.map((s, i) => <p key={i}><strong><Text>{s.title}</Text></strong><small><Text>{s.where}</Text></small></p>) : <p>이번 검사에서 따로 확인한 강점은 없습니다.</p>}</div>
         <div><h2>부족한 점</h2>{findings.length ? <>{findings.slice(0, MAX_WEAKNESSES).map((f) => <p key={f.id}><strong><Text>{f.title}</Text></strong><small>{f.name} · {place(f.where)}</small></p>)}{findings.length > MAX_WEAKNESSES && <p>외 {findings.length - MAX_WEAKNESSES}건은 상세 리포트에 있습니다.</p>}</> : <p>감점할 문제를 찾지 못했습니다.</p>}</div>
@@ -47,8 +48,11 @@ export function ReportView({ report, onDetail, onAgain, onDelete, onError }: Pro
       </section>
       <button type="button" className="primary large" onClick={() => onDetail(report.sections.indexOf(section), first.key)}>상세 리포트 보기: 감점 이유와 보완 방안</button>
       <footer>
-        <p>{report.ai.used ? `${report.ai.model}로 분석 · 입력 ${report.ai.inputTokens.toLocaleString()}${report.ai.cachedTokens ? `(할인 ${report.ai.cachedTokens.toLocaleString()})` : ''} / 출력 ${report.ai.outputTokens.toLocaleString()} 토큰 · 지적 중 틀리거나 겹쳐서 뺀 것 ${report.ai.discarded}건` : '규칙 검사만 한 결과입니다. AI 분석을 켜면 설계, 권한, 기획 일치처럼 맥락이 필요한 문제도 찾습니다.'}</p>
+        <p>{report.ai.used ? `${usageText(report)} · 지적 중 틀리거나 겹쳐서 뺀 것 ${report.ai.discarded}건` : '규칙 검사만 한 결과입니다. AI 분석을 켜면 설계, 권한, 기획 일치처럼 맥락이 필요한 문제도 찾습니다.'}</p>
+        {report.ai.estimate && <p>검사 전 예상: {report.ai.estimate}</p>}
+        {Boolean(report.ai.stages?.length) && <details><summary>단계마다 쓴 토큰</summary><ul>{stageRows(report).map((r) => <li key={r.name}>{r.name}: {r.tokens} ({r.share})</li>)}</ul></details>}
         {Boolean(report.removed?.length) && <details><summary>검증에서 뺀 지적 {report.removed!.length}건과 이유</summary><ul>{report.removed!.map((r, i) => <li key={i}><strong><Text>{r.title}</Text></strong><br /><Text>{r.reason}</Text></li>)}</ul></details>}
+        {Boolean(report.probes?.length) && <details className="probes"><summary>규칙을 확인하려고 실행한 코드 {report.probes!.length}개</summary>{report.probes!.map((p, i) => <div key={i}><strong>{i + 1}번째 ({p.language === 'python' ? 'Python' : 'JavaScript'})</strong><pre>{p.code}</pre><small>출력</small><pre>{p.output}</pre></div>)}</details>}
         {report.sameContent && <p>참고: 자료는 지난 검사와 같습니다. 점수가 달라졌다면 AI 판단의 차이입니다.</p>}
         {report.notes.map((n) => <p key={n}>참고: {n}</p>)}
         {deleting ? <p className="row">이 리포트를 삭제할까요? 되돌릴 수 없습니다. <button type="button" className="danger" onClick={onDelete}>삭제</button><button type="button" onClick={() => setDeleting(false)}>취소</button></p> : <button type="button" className="text" onClick={() => setDeleting(true)}>리포트 삭제</button>}

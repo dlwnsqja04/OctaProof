@@ -2,7 +2,7 @@ import path from 'node:path';
 import { makeFinding, type FindingInput } from '../../shared/scoring.ts';
 import type { Finding, Location } from '../../shared/types.ts';
 import { reachedByTests } from './coverage.ts';
-import { isConfig, isEnvFile, isSource, isTest, type CodeFile, type CodeProject } from '../intake.ts';
+import { isConfig, isEnvFile, isLockFile, isSource, isTest, type CodeFile, type CodeProject } from '../intake.ts';
 
 interface Rule extends Omit<FindingInput, 'where' | 'how' | 'evidence' | 'count'> { pattern: RegExp; files?: RegExp; skip?: RegExp }
 
@@ -78,7 +78,7 @@ function secrets(project: CodeProject, sources: CodeFile[]): Finding[] {
   const found: Finding[] = [];
   const where: Location[] = [];
   for (const file of project.files) {
-    if (/lock/.test(path.basename(file.path)) || isTest(file) || /example|sample/i.test(file.path)) continue;
+    if (isLockFile(file.path) || isTest(file) || /(^|[/._-])(example|sample)s?([/._-]|$)/i.test(file.path)) continue;
     for (const pattern of SECRET_PATTERNS) for (const match of file.text.matchAll(pattern)) {
       if (PLACEHOLDER.test(match[0])) continue;
       const line = file.text.slice(0, match.index).split('\n').length;
@@ -212,11 +212,12 @@ function tests(project: CodeProject, sources: CodeFile[]): Finding[] {
       why: '이 파일들은 기능이 깨져도 테스트가 알려 주지 못합니다.', fix: '돈, 권한, 데이터 저장을 다루는 코드부터 테스트를 추가합니다.',
     }));
   }
-  const empty = testFiles.filter((f) => !/\b(expect|assert\w*|should|verify)\b|t\.(Error|Fatal)/.test(f.text));
+  // 테스트 틀 없이 직접 만든 확인 함수(check, 예외 던지기)로 결과를 확인하는 테스트와, 테스트를 돕기만 하는 파일은 세지 않는다.
+  const empty = testFiles.filter((f) => DEFINES_TESTS.test(f.text) && !CHECKS_RESULT.test(f.text));
   if (empty.length) found.push(add({ rule: 'no-assert', severity: 'major', title: '결과를 확인하지 않는 테스트가 있음', where: empty.slice(0, MAX_LOCATIONS).map((f) => ({ file: f.path })), count: empty.length, why: '기능이 깨져도 항상 통과합니다.', fix: '기대하는 결과를 확인하는 코드를 넣습니다.' }));
   const skipped = testFiles.flatMap((f) => f.lines.flatMap((line, i) => /\b(it|test|describe)\.skip\(|\bx(it|describe)\(|@Disabled|@pytest\.mark\.skip/.test(line) ? [{ file: f.path, line: i + 1 }] : []));
   if (skipped.length) found.push(add({ rule: 'skipped-tests', severity: 'minor', title: `건너뛰는 테스트 ${skipped.length}개`, where: skipped.slice(0, MAX_LOCATIONS), count: skipped.length, why: '확인하지 않는 기능이 숨어 있습니다.', fix: '고쳐서 다시 켜거나 필요 없으면 지웁니다.' }));
-  if (!testFiles.some((f) => /throw|error|invalid|fail|reject|wrong|unauthor|forbidden|40\d|실패|잘못|오류|없/i.test(f.text))) found.push(add({ rule: 'no-failure-tests', severity: 'major', title: '실패 상황을 확인하는 테스트가 없음', where: [], why: '잘못된 입력이나 권한 없는 요청에서 어떻게 되는지 보장할 수 없습니다.', fix: '빈 값, 잘못된 값, 권한 없는 사용자 상황을 테스트합니다.' }));
+  if (!testFiles.some((f) => /throw|error|invalid|fail|reject|wrong|unauthor|forbidden|40\d|refus|den(y|ied)|raises|assertFalse|toBe\(false\)|\bok["']?\s*[:=]\s*false|실패|잘못|오류|거절|거부|없/i.test(f.text))) found.push(add({ rule: 'no-failure-tests', severity: 'major', title: '실패 상황을 확인하는 테스트가 없음', where: [], why: '잘못된 입력이나 권한 없는 요청에서 어떻게 되는지 보장할 수 없습니다.', fix: '빈 값, 잘못된 값, 권한 없는 사용자 상황을 테스트합니다.' }));
   return found;
 }
 
@@ -243,6 +244,11 @@ function performance(project: CodeProject, sources: CodeFile[]): Finding[] {
   if (heavy.length) found.push(makeFinding({ rule: 'large-image', criterion: 'performance', severity: 'minor', title: `1MB가 넘는 이미지 ${heavy.length}개`, where: heavy.slice(0, MAX_LOCATIONS).map((a) => ({ file: a.path })), count: heavy.length, how: 'tool', evidence: `${heavy[0].path}: ${(heavy[0].size / 1048576).toFixed(1)}MB`, why: '화면이 늦게 뜨고 데이터 사용량이 늘어납니다.', fix: '화면 크기에 맞게 줄이고 WebP 같은 형식으로 바꿉니다.' }));
   return found;
 }
+
+/** 결과가 틀리면 테스트를 실패시키는 코드 */
+const CHECKS_RESULT = /\b(expect|assert\w*|should\w*|verify\w*|ensure\w*|fail\w*|check(Equals?|Eq|That|True|False|Result)?)\s*[.(!]|\bassert\b|\bshould(Be|Equal|Throw|Contain|Not|Have)\w*|\bXCT\w+\(|\brequire\.\w|\braises\(|\bt\.(Error|Fatal|Fail)|\bthrow\b|\braise\b|\bpanic!?\(|\bexit\(\s*[1-9]/i;
+/** 테스트를 정의하는 코드. 없으면 테스트를 돕는 파일로 본다. */
+const DEFINES_TESTS = /\b(it|test|describe|suite)\s*(\.\w+\s*)?\(|\bdef test|\bfunc Test|\bfunc test|\bfunction test|@Test\b|@ParameterizedTest\b|#\[(tokio::)?test\]|\[(Test|Fact|Theory|TestMethod)\]|\bTEST(_F|_P)?\s*\(|\bmain\s*\(/;
 
 export function analyzeCode(project: CodeProject): { findings: Finding[]; strengths: { title: string; where: string }[] } {
   const sources = project.files.filter((f) => isSource(f) && !isTest(f));

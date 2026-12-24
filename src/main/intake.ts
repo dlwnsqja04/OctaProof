@@ -20,7 +20,8 @@ const CONFIG_NAMES = new Set(['package.json', 'package-lock.json', 'yarn.lock', 
   'Pipfile', 'Pipfile.lock', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'go.mod', 'go.sum', 'Cargo.toml', 'Cargo.lock', '.gitignore', 'Dockerfile', 'tsconfig.json',
   'Makefile', 'CMakeLists.txt', 'AndroidManifest.xml', 'web.xml', 'vercel.json', 'firebase.json', 'tauri.conf.json']);
 const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.mp4', '.svg']);
-const LOCKS = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock)$/;
+/** 이름에 lock이 들어간 코드(clock.py, block.ts)와 구분하려고 패키지 잠금 파일의 이름을 정확히 본다. */
+const LOCKS = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|go\.sum|[^/]+\.lock)$/;
 const MAX_FILES = 3000;
 const MAX_FILE_BYTES = 512 * 1024;
 /** 노트북은 실행 결과 그림이 함께 저장돼 크다. 코드만 꺼내 쓴다. */
@@ -30,6 +31,8 @@ const MAX_CONFIG_BYTES = 100 * 1024;
 const MAX_LOCK_BYTES = 20 * 1024 * 1024;
 
 export const isEnvFile = (name: string) => /^\.env(\.|$)/.test(path.basename(name)) && !/example|sample|template/i.test(name);
+
+export const isLockFile = (name: string) => LOCKS.test(name);
 
 export const isConfig = (name: string) => CONFIG_EXTENSIONS.has(path.extname(name).toLowerCase()) && !LOCKS.test(name);
 
@@ -83,6 +86,13 @@ export async function readProject(target: string): Promise<CodeProject> {
     }
   }
   return project;
+}
+
+/** 에이전트가 읽을 글자 수. 요금을 예상할 때 쓴다. */
+export const sizeOf = ({ files }: CodeProject) => files.reduce((n, f) => n + (isEnvFile(f.path) || isLockFile(f.path) ? 0 : f.text.length), 0);
+export async function measureItems(items: InputItem[]): Promise<number> {
+  const sizes = await Promise.all(items.map(async (item) => item.text !== undefined ? item.text.length : item.kind === 'code' ? sizeOf(await readProject(item.path!)) : (await extractText(item.path!)).text.length));
+  return sizes.reduce((a, b) => a + b, 0);
 }
 
 export const isSource = (file: CodeFile) => CODE_EXTENSIONS.has(path.extname(file.path).toLowerCase()) && !/\.min\.|\.d\.ts$|\.bundle\./.test(file.path);

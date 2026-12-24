@@ -1,3 +1,4 @@
+import type { CostOptions, Tokens, UsageSample } from './cost.ts';
 import type { ProviderId } from './providers.ts';
 
 export type ItemKind = 'code' | 'plan' | 'paper' | 'doc';
@@ -44,7 +45,9 @@ export interface Finding {
 
 export interface Change { title: string; points: number; /** 같은 문제의 감점만 달라짐 */ partial?: boolean }
 export interface Strength { title: string; where: string }
-export interface Removed { title: string; reason: string }
+export interface Removed { title: string; reason: string;
+  /** 틀려서가 아니라 남긴 다른 지적과 겹쳐서 뺐다 */
+  duplicate?: boolean }
 
 export interface CriterionResult {
   key: string;
@@ -67,7 +70,14 @@ export interface Trace { rule: string; input: string; expected: string; actual: 
   /** 다시 계산했더니 판정이 달랐다. 사람이 확인해야 한다. */
   disputed?: boolean;
   /** 다시 계산해 나온 결과 */
-  recheck?: string }
+  recheck?: string;
+  /** 계산은 같았지만 검증이나 최종 지적과 어긋나는 이유 */
+  doubt?: string;
+  /** 프로젝트의 코드를 실제로 실행해 나온 결과 */
+  ran?: boolean }
+
+/** 규칙을 확인하려고 AI가 써서 실행한 코드와 그 출력 */
+export interface ProbeRun { language: 'python' | 'javascript'; code: string; output: string }
 
 export interface Mismatch { plan: string; planWhere: string; code: string; codeWhere: string; actual?: string }
 
@@ -103,11 +113,19 @@ export interface Report {
   notes: string[];
   /** 검증에서 뺀 지적과 이유 */
   removed?: Removed[];
+  /** 규칙을 확인하려고 실행한 코드 */
+  probes?: ProbeRun[];
   /** 넣은 자료의 내용이 같은지 비교하는 값 */
   contentKey?: string;
   /** 지난 검사와 자료가 같으면 true, 달라졌으면 false, 모르면 없음 */
   sameContent?: boolean;
-  ai: { used: boolean; model?: string; cachedTokens?: number; inputTokens: number; outputTokens: number; discarded: number };
+  ai: { used: boolean; model?: string; cachedTokens?: number; inputTokens: number; outputTokens: number; discarded: number;
+    /** 단계마다 쓴 토큰 */
+    stages?: (Tokens & { name: string })[];
+    /** 다음 검사의 요금을 예상할 때 쓰는 자료 크기와 고른 것 */
+    size?: number; options?: CostOptions;
+    /** 검사 전에 보여 준 예상 */
+    estimate?: string };
 }
 
 export interface ReportSummary { id: string; projectName: string; round: number; createdAt: string; score: number | null }
@@ -136,6 +154,12 @@ export interface StartRequest {
   focus: string;
   useAi: boolean;
   checkDependencies: boolean;
+  /** AI가 쓴 확인용 코드를 임시 복사본에서 실행해도 된다고 사용자가 고름 */
+  probe?: boolean;
+  /** 규칙을 AI가 한 번 더 계산해 확인한다. 없으면 켠 것으로 본다. */
+  recheck?: boolean;
+  /** 검사 전에 화면에 보여 준 예상 사용량 */
+  estimate?: string;
   commandIds: string[];
   localUrl: string;
 }
@@ -151,6 +175,8 @@ export interface Api {
   inspectText(name: string, text: string): Promise<InputItem>;
   pathOf(file: File): string;
   commands(items: InputItem[]): Promise<RunCommand[]>;
+  /** 요금을 예상할 자료의 크기와 같은 모델로 한 지난 검사의 사용량 */
+  measure(items: InputItem[]): Promise<{ size: number; history: UsageSample[] }>;
   start(request: StartRequest): Promise<string>;
   cancel(): Promise<void>;
   current(): Promise<Progress | null>;

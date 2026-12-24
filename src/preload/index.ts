@@ -14,6 +14,7 @@ const api: Api = {
   inspectText: (name, text) => invoke('inspect-text', name, text),
   pathOf: (file) => webUtils.getPathForFile(file),
   commands: (items) => invoke('commands', items),
+  measure: (items) => invoke('measure', items),
   start: (request) => invoke('start', request),
   cancel: () => invoke('cancel'),
   current: () => invoke('current'),
