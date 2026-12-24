@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
+import { say } from '../shared/lang.ts';
 
 export const DOC_EXTENSIONS = new Set(['.md', '.txt', '.pdf', '.docx', '.pptx', '.hwpx']);
 const MAX_DOC_BYTES = 80 * 1024 * 1024;
@@ -10,7 +11,7 @@ const MAX_XML_BYTES = 60 * 1024 * 1024;
 
 export async function extractText(file: string): Promise<{ text: string; pages?: number }> {
   const { size } = await stat(file);
-  if (size > MAX_DOC_BYTES) throw new Error(`"${path.basename(file)}"이(가) 너무 큽니다. 80MB 이하만 검사할 수 있습니다.`);
+  if (size > MAX_DOC_BYTES) throw new Error(say`"${path.basename(file)}"이(가) 너무 큽니다. 80MB 이하만 검사할 수 있습니다.`);
   const extension = path.extname(file).toLowerCase();
   const bytes = await readFile(file);
   if (extension === '.pdf') return readPdf(bytes, path.basename(file));
@@ -41,8 +42,8 @@ async function readPdf(bytes: Buffer, name: string) {
     }
     return { text: pages.join('\f'), pages: pdf.numPages };
   } catch (error) {
-    const reason = (error as Error).name === 'PasswordException' ? '암호가 걸려 있습니다.' : '파일이 손상됐을 수 있습니다.';
-    throw new Error(`"${name}" PDF를 읽지 못했습니다. ${reason}`);
+    const reason = (error as Error).name === 'PasswordException' ? say('암호가 걸려 있습니다.') : say('파일이 손상됐을 수 있습니다.');
+    throw new Error(say`"${name}" PDF를 읽지 못했습니다. ${reason}`);
   }
 }
 
@@ -66,12 +67,12 @@ const PARTS: Record<string, RegExp> = { '.docx': /^word\/document\.xml$/, '.pptx
 
 function readOffice(bytes: Buffer, extension: string, name: string) {
   const pattern = PARTS[extension];
-  if (!pattern) throw new Error(`"${name}"은(는) 지원하지 않는 형식입니다.`);
+  if (!pattern) throw new Error(say`"${name}"은(는) 지원하지 않는 형식입니다.`);
   let parts: Record<string, Uint8Array>;
   let total = 0;
   try {
     parts = unzipSync(bytes, { filter: (entry) => pattern.test(entry.name) && (total += entry.originalSize) < MAX_XML_BYTES });
-  } catch { throw new Error(`"${name}"을(를) 열지 못했습니다. 파일이 손상됐거나 암호가 걸려 있을 수 있습니다.`); }
+  } catch { throw new Error(say`"${name}"을(를) 열지 못했습니다. 파일이 손상됐거나 암호가 걸려 있을 수 있습니다.`); }
   const names = Object.keys(parts).sort((a, b) => Number(a.match(/\d+/)?.[0] ?? 0) - Number(b.match(/\d+/)?.[0] ?? 0));
   const text = names.map((key) => xmlText(strFromU8(parts[key]))).join('\f');
   return { text, pages: extension === '.pptx' ? names.length : undefined };

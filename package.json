@@ -1,7 +1,7 @@
 {
   "name": "octaproof",
   "productName": "OctaProof",
-  "version": "1.5.0",
+  "version": "1.6.1",
   "description": "프로그램, 코드, 기획서, 글을 근거와 함께 평가하는 데스크톱 QA 에이전트",
   "author": "준범",
   "private": true,

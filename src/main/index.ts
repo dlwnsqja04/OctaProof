@@ -16,6 +16,7 @@ import { inspectAll } from './orchestrator.ts';
 import { detectCommands } from './runner.ts';
 import { SettingsStore } from './settings.ts';
 import { ReportStore } from './store.ts';
+import { inLanguage, isLanguage, say } from '../shared/lang.ts';
 
 // 개발과 자동 테스트에서만 데이터 위치와 AI 주소를 바꿀 수 있다. 배포한 앱에서는 무시한다.
 const testing = !app.isPackaged;
@@ -51,7 +52,7 @@ function createWindow() {
 
 function handle<Args extends unknown[], Result>(channel: string, action: (...args: Args) => Promise<Result> | Result) {
   ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]) => {
-    if (event.senderFrame?.url.split('#')[0] !== PAGE_URL) throw new Error('허용되지 않은 요청입니다.');
+    if (event.senderFrame?.url.split('#')[0] !== PAGE_URL) throw new Error(say('허용되지 않은 요청입니다.'));
     try { return { ok: true, value: await action(...args as Args) }; } catch (error) { return { ok: false, message: (error as Error).message }; }
   });
 }
@@ -60,7 +61,7 @@ const isText = (value: unknown, limit: number): value is string => typeof value 
 
 /** 화면에서 받은 항목은 그대로 믿지 않고 파일을 다시 읽어 확인한다. 사용자가 바꾼 분류만 반영한다. */
 async function validateItems(items: unknown): Promise<InputItem[]> {
-  if (!Array.isArray(items) || !items.length || items.length > 30) throw new Error('검사할 파일을 1개에서 30개까지 넣어 주세요.');
+  if (!Array.isArray(items) || !items.length || items.length > 30) throw new Error(say('검사할 파일을 1개에서 30개까지 넣어 주세요.'));
   return Promise.all((items as InputItem[]).map(async (item) => {
     const fresh = isText(item.path, 4096) ? await inspectPath(item.path) : inspectText(String(item.name ?? '').slice(0, 200), String(item.text ?? ''));
     return { ...fresh, id: String(item.id), kind: fresh.kind !== 'code' && ['plan', 'paper', 'doc'].includes(item.kind) ? item.kind : fresh.kind };
@@ -71,10 +72,10 @@ function register() {
   handle('pick', async (kind: 'any' | 'folder' | 'files') => {
     const both = kind === 'any' && process.platform === 'darwin';
     // 지원하지 않는 파일도 고를 수 있게 두고 이유를 알려 준다. 회색으로 막으면 왜 안 되는지 알 수 없다.
-    const { filePaths } = await dialog.showOpenDialog(window!, { message: both ? '검사할 파일이나 폴더를 고르세요' : undefined, properties: [...(both || kind !== 'folder' ? ['openFile' as const] : []), ...(both || kind === 'folder' ? ['openDirectory' as const] : []), 'multiSelections'] });
+    const { filePaths } = await dialog.showOpenDialog(window!, { message: both ? say('검사할 파일이나 폴더를 고르세요') : undefined, properties: [...(both || kind !== 'folder' ? ['openFile' as const] : []), ...(both || kind === 'folder' ? ['openDirectory' as const] : []), 'multiSelections'] });
     return inspectMany(filePaths);
   });
-  handle('inspect', (paths: string[]) => { if (!Array.isArray(paths) || paths.length > 30 || !paths.every((p) => isText(p, 4096))) throw new Error('한 번에 30개까지 넣을 수 있습니다.'); return inspectMany(paths); });
+  handle('inspect', (paths: string[]) => { if (!Array.isArray(paths) || paths.length > 30 || !paths.every((p) => isText(p, 4096))) throw new Error(say('한 번에 30개까지 넣을 수 있습니다.')); return inspectMany(paths); });
   handle('inspect-text', (name: string, text: string) => inspectText(name, text));
   handle('commands', async (items: InputItem[]) => detectCommands(await validateItems(items)));
   handle('measure', async (items: InputItem[]) => {
@@ -84,34 +85,40 @@ function register() {
     return { size: await measureItems(await validateItems(items)), history: past.slice(0, 5).map(({ ai }) => ({ size: ai.size!, options: ai.options!, input: ai.inputTokens, cached: ai.cachedTokens ?? 0, output: ai.outputTokens })) };
   });
   handle('start', start);
-  handle('cancel', () => { current?.controller.abort(new Error('사용자가 검사를 중지했습니다.')); });
+  handle('cancel', () => { current?.controller.abort(new Error(say('사용자가 검사를 중지했습니다.'))); });
   handle('current', () => current?.progress ?? null);
   handle('reports', () => reports.list());
   handle('report', (id: string) => reports.get(id));
   handle('remove-report', (id: string) => reports.remove(id));
   handle('export', exportReport);
   handle('settings', () => settings.view());
+  handle('set-language', (next: unknown) => {
+    if (!isLanguage(next)) throw new Error(say('지원하지 않는 언어입니다.'));
+    // 검사 도중에 바꾸면 한 리포트에 두 언어가 섞인다.
+    if (starting || current?.progress.status === 'running') throw new Error(say('검사가 끝난 뒤에 언어를 바꿔 주세요.'));
+    return settings.setLanguage(next);
+  });
   handle('save-settings', (change: { provider?: unknown; apiKey?: string; model?: string }) => settings.update({ provider: isProvider(change?.provider) ? change.provider : undefined, apiKey: isText(change?.apiKey, 500) ? change.apiKey : undefined, model: isText(change?.model, 100) ? change.model : undefined }));
   handle('test-key', async () => {
     const { provider, providers } = await settings.view();
     const apiKey = await settings.apiKey(provider);
-    if (!apiKey) return { ok: false, message: '저장된 API 키가 없습니다.', settings: await settings.view() };
+    if (!apiKey) return { ok: false, message: say('저장된 API 키가 없습니다.'), settings: await settings.view() };
     const options = { apiKey, baseUrl, retryDelay: 1000 };
     try {
       const models = await createClient(provider, { ...options, model: providers[provider].model }).models(AbortSignal.timeout(30_000));
-      if (!models.length) throw new Error('이 키로 쓸 수 있는 분석 모델이 없습니다.');
+      if (!models.length) throw new Error(say('이 키로 쓸 수 있는 분석 모델이 없습니다.'));
       const { model } = (await settings.update({ provider, models })).providers[provider];
       // 목록에 있어도 결제나 등급 때문에 막힐 수 있어 짧은 요청을 실제로 보내 본다.
       await createClient(provider, { ...options, model }).send('한 단어로만 답하세요.', [{ role: 'user', content: [{ type: 'text', text: '연결 확인' }] }], [], AbortSignal.timeout(60_000));
-      return { ok: true, message: `연결됐습니다. ${model}로 분석할 수 있습니다.`, settings: await settings.view() };
+      return { ok: true, message: say`연결됐습니다. ${model}로 분석할 수 있습니다.`, settings: await settings.view() };
     } catch (error) { return { ok: false, message: (error as Error).message, settings: await settings.view() }; }
   });
-  handle('skills', async () => { await ensureUserSkillFolder(userSkills); const [built, user, knowledge] = await Promise.all([loadSkills(path.join(ROOT, 'skills')), loadSkills(userSkills), loadKnowledge(path.join(ROOT, 'skills', 'knowledge'))]); return { built: built.skills.map((s) => s.name), knowledge: knowledge.map((k) => k.name), user: user.skills.map((s) => `${s.name} → ${s.agent}`), errors: user.errors }; });
+  handle('skills', async () => { await ensureUserSkillFolder(userSkills); const [built, user, knowledge] = await Promise.all([loadSkills(path.join(ROOT, 'skills')), loadSkills(userSkills), loadKnowledge(path.join(ROOT, 'skills', 'knowledge'))]); return { built: built.skills.map((s) => say(s.name)), knowledge: knowledge.map((k) => say(k.name)), user: user.skills.map((s) => `${s.name} → ${s.agent}`), errors: user.errors }; });
   handle('open-skills', async () => { await ensureUserSkillFolder(userSkills); const failed = await shell.openPath(userSkills); if (failed) throw new Error(failed); });
 }
 
 async function start(request: StartRequest): Promise<string> {
-  if (starting || current?.progress.status === 'running') throw new Error('이미 검사가 진행 중입니다.');
+  if (starting || current?.progress.status === 'running') throw new Error(say('이미 검사가 진행 중입니다.'));
   starting = true;
   try {
     const items = await validateItems(request.items);
@@ -119,7 +126,7 @@ async function start(request: StartRequest): Promise<string> {
     const allowed = new Set(Array.isArray(request.commandIds) ? request.commandIds : []);
     const { provider, providers } = await settings.view();
     const apiKey = request.useAi ? await settings.apiKey(provider) : '';
-    if (request.useAi && !apiKey) throw new Error('AI 분석을 쓰려면 설정에서 API 키를 먼저 입력해 주세요.');
+    if (request.useAi && !apiKey) throw new Error(say('AI 분석을 쓰려면 설정에서 API 키를 먼저 입력해 주세요.'));
     const { model } = providers[provider];
     const [knowledge, built, user, previous] = await Promise.all([loadKnowledge(path.join(ROOT, 'skills', 'knowledge')), loadSkills(path.join(ROOT, 'skills')), loadSkills(userSkills), previousReport(request.previousId, items)]);
     const controller = new AbortController();
@@ -132,7 +139,7 @@ async function start(request: StartRequest): Promise<string> {
       const emit = (progress: Progress) => { last = progress; show(progress); };
       inspectAll(clean, { client: apiKey ? createClient(provider, { apiKey, model, baseUrl }) : null, skills: built.skills, userSkills: user.skills, knowledge, previous, commands: available.filter((c) => allowed.has(c.id)), createBrowser, renderPages: (file, pages) => renderPdfPages(file, pages, ROOT), emit, signal: controller.signal })
         .then(async (report) => { await reports.save(report); publish({ ...last!, status: 'done', reportId: report.id }); })
-        .catch((error: Error) => { if (!last) { reject(error); return; } publish({ ...last, status: controller.signal.aborted ? 'cancelled' : 'failed', error: error.message, title: controller.signal.aborted ? '검사를 중지했습니다' : '검사를 끝내지 못했습니다' }); });
+        .catch((error: Error) => { if (!last) { reject(error); return; } publish({ ...last, status: controller.signal.aborted ? 'cancelled' : 'failed', error: error.message, title: controller.signal.aborted ? say('검사를 중지했습니다') : say('검사를 끝내지 못했습니다') }); });
     });
   } finally { starting = false; }
 }
@@ -157,12 +164,14 @@ function throttle(publish: (progress: Progress) => void) {
 
 async function exportReport(id: string, format: 'pdf' | 'md'): Promise<string | null> {
   const report = await reports.get(id);
+  // 리포트의 글은 검사할 때의 언어로 저장돼 있으므로 제목과 표도 그 언어로 맞춘다.
+  const written = report.language ?? 'ko';
   const extension = format === 'pdf' ? 'pdf' : 'md';
-  const defaultPath = `${report.projectName.replace(/[\\/:*?"<>|]/g, '_')}_QA리포트_${report.round}차.${extension}`;
+  const defaultPath = say`${report.projectName.replace(/[\\/:*?"<>|]/g, '_')}_QA리포트_${report.round}차.${extension}`;
   const target = testing && process.env.OCTAPROOF_EXPORT ? path.join(process.env.OCTAPROOF_EXPORT, defaultPath)
     : (await dialog.showSaveDialog(window!, { defaultPath, filters: [{ name: format === 'pdf' ? 'PDF' : 'Markdown', extensions: [extension] }] })).filePath;
   if (!target) return null;
-  await writeFile(target, format === 'pdf' ? await renderPdf(toHtml(report)) : toMarkdown(report));
+  await writeFile(target, format === 'pdf' ? await renderPdf(inLanguage(written, () => toHtml(report))) : inLanguage(written, () => toMarkdown(report)));
   return target;
 }
 
@@ -180,10 +189,11 @@ async function renderPdf(html: string): Promise<Buffer> {
 void app.whenReady().then(async () => {
   if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
-  if (app.isPackaged) await migrateOldData(path.join(app.getPath('appData'), 'QA Agent'), app.getPath('userData')).catch((error: Error) => console.error('이전 데이터를 옮기지 못했습니다.', error.message));
+  if (app.isPackaged) await migrateOldData(path.join(app.getPath('appData'), 'QA Agent'), app.getPath('userData')).catch((error: Error) => console.error(say('이전 데이터를 옮기지 못했습니다.'), error.message));
   register();
+  await settings.applyLanguage(app.getLocale());
   createWindow();
   app.on('activate', () => { if (!window) createWindow(); });
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { current?.controller.abort(new Error('앱을 종료했습니다.')); });
+app.on('before-quit', () => { current?.controller.abort(new Error(say('앱을 종료했습니다.'))); });

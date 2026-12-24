@@ -1,4 +1,5 @@
 import { PROVIDERS, type ProviderId } from '../../shared/providers.ts';
+import { say } from '../../shared/lang.ts';
 
 export interface TextBlock { type: 'text'; text: string }
 export interface ToolUse { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
@@ -48,7 +49,7 @@ export class Http {
         text = await response.text();
         if (response.ok) return JSON.parse(text) as T;
       } catch (error) { signal.throwIfAborted(); cause = error; response = undefined; }
-      const failure = response ? describe(this.provider, response.status, text) : new AiError(`${PROVIDERS[this.provider].company} 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요. (${(cause as Error)?.message ?? '원인 불명'})`, true);
+      const failure = response ? describe(this.provider, response.status, text) : new AiError(say`${PROVIDERS[this.provider].company} 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요. (${(cause as Error)?.message ?? say('원인 불명')})`, true);
       const retryable = !response || (response.status === 429 && !NO_QUOTA.test(text)) || response.status >= 500;
       if (!retryable || attempt >= MAX_RETRIES) throw failure;
       const wait = Number(response?.headers.get('retry-after')) * 1000 || retryDelay * 2 ** attempt;
@@ -64,13 +65,13 @@ function describe(provider: ProviderId, status: number, body: string): AiError {
   const { company } = PROVIDERS[provider];
   let detail = '';
   try { detail = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? ''; } catch { /* 오류 본문이 JSON이 아니면 상태 코드만 보여준다. */ }
-  if (status === 401 || /api key not valid|invalid.{0,10}api key|api_key_invalid/i.test(body)) return new AiError(`${company} API 키가 올바르지 않습니다. 설정에서 다시 입력해 주세요.`, true);
-  if (provider === 'gemini' && status === 429 && NO_QUOTA.test(body)) return new AiError('무료 키로는 이 모델을 쓸 수 없습니다. 설정에서 Gemini 4 Hydrogen을 고르거나 Google AI Studio에서 결제를 연결해 주세요.', true);
-  if (status === 402 || NO_QUOTA.test(body)) return new AiError(`${company} API 사용 금액이 부족합니다. ${PROVIDERS[provider].keyPage}에서 결제 상태를 확인해 주세요.`, true);
-  if (status === 403) return new AiError(`이 ${company} API 키로는 선택한 모델을 쓸 수 없습니다.${detail ? ` (${detail.slice(0, 200)})` : ''}`, true);
-  if (status === 404) return new AiError('선택한 모델을 찾을 수 없습니다. 설정에서 다른 모델을 골라 주세요.', true);
-  if (status === 429) return new AiError(`${company} 사용 한도에 도달했습니다. 잠시 후 다시 검사해 주세요.`, true);
-  return new AiError(`${company} 요청이 실패했습니다. (${status}${detail ? `: ${detail.slice(0, 300)}` : ''})`, status >= 500);
+  if (status === 401 || /api key not valid|invalid.{0,10}api key|api_key_invalid/i.test(body)) return new AiError(say`${company} API 키가 올바르지 않습니다. 설정에서 다시 입력해 주세요.`, true);
+  if (provider === 'gemini' && status === 429 && NO_QUOTA.test(body)) return new AiError(say('무료 키로는 이 모델을 쓸 수 없습니다. 설정에서 Gemini 4 Hydrogen을 고르거나 Google AI Studio에서 결제를 연결해 주세요.'), true);
+  if (status === 402 || NO_QUOTA.test(body)) return new AiError(say`${company} API 사용 금액이 부족합니다. ${PROVIDERS[provider].keyPage}에서 결제 상태를 확인해 주세요.`, true);
+  if (status === 403) return new AiError(say`이 ${company} API 키로는 선택한 모델을 쓸 수 없습니다.${detail ? ` (${detail.slice(0, 200)})` : ''}`, true);
+  if (status === 404) return new AiError(say('선택한 모델을 찾을 수 없습니다. 설정에서 다른 모델을 골라 주세요.'), true);
+  if (status === 429) return new AiError(say`${company} 사용 한도에 도달했습니다. 잠시 후 다시 검사해 주세요.`, true);
+  return new AiError(say`${company} 요청이 실패했습니다. (${status}${detail ? `: ${detail.slice(0, 300)}` : ''})`, status >= 500);
 }
 
 export function pause(ms: number, signal: AbortSignal): Promise<void> {

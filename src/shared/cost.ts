@@ -1,4 +1,5 @@
 import type { Report } from './types.ts';
+import { language, locale, say } from './lang.ts';
 
 /** 100만 토큰당 달러(입력, 할인된 입력, 출력). 요금을 확인한 모델만 적는다. 모르는 모델은 토큰 수만 보여 준다. */
 export const PRICES: Record<string, readonly [number, number, number]> = { 'gpt-6-luna': [0.10, 0.01, 0.50], 'gpt-6-sol': [2, 0.2, 10] };
@@ -39,18 +40,19 @@ export function estimate(model: string, size: number, hasCode: boolean, options:
   return { tokens: [(middle.input + middle.output) * low, (middle.input + middle.output) * high], ...(dollars !== undefined && { dollars: [dollars * low, dollars * high] as [number, number] }), from: recent.length };
 }
 
-const inMan = (n: number) => n >= 100_000 ? `${Math.round(n / 10_000)}만` : `${Math.max(1, Math.round(n / 1_000)) / 10}만`;
+const inThousands = (n: number) => n >= 950_000 ? `${(n / 1e6).toFixed(1)}M` : `${Math.max(1, Math.round(n / 1_000))}K`;
+const inMan = (n: number) => language() === 'en' ? inThousands(n) : n >= 100_000 ? say`${Math.round(n / 10_000)}만` : say`${Math.max(1, Math.round(n / 1_000)) / 10}만`;
 const money = (n: number) => n >= 1 ? n.toFixed(1) : n >= 0.01 ? n.toFixed(2) : n.toFixed(3);
-export const estimateText = (e: Estimate) => `${inMan(e.tokens[0])}~${inMan(e.tokens[1])} 토큰${e.dollars ? ` · ${money(e.dollars[0])}~${money(e.dollars[1])}달러` : ''}`;
+export const estimateText = (e: Estimate) => say`${inMan(e.tokens[0])}~${inMan(e.tokens[1])} 토큰${e.dollars ? say` · ${money(e.dollars[0])}~${money(e.dollars[1])}달러` : ''}`;
 
 /** 리포트에 적는 사용량. 토큰 수에 알려진 요금을 곱한 값이라 청구액과 조금 다를 수 있다. */
 export function usageText({ ai }: Report): string {
   const dollars = costOf(ai.model, { input: ai.inputTokens, cached: ai.cachedTokens ?? 0, output: ai.outputTokens });
-  return `${ai.model}로 분석 · 입력 ${ai.inputTokens.toLocaleString('ko-KR')}${ai.cachedTokens ? `(할인 ${ai.cachedTokens.toLocaleString('ko-KR')})` : ''} / 출력 ${ai.outputTokens.toLocaleString('ko-KR')} 토큰${dollars === undefined ? '' : ` · 약 ${dollars.toFixed(3)}달러`}`;
+  return say`${ai.model}로 분석 · 입력 ${ai.inputTokens.toLocaleString(locale())}${ai.cachedTokens ? say`(할인 ${ai.cachedTokens.toLocaleString(locale())})` : ''} / 출력 ${ai.outputTokens.toLocaleString(locale())} 토큰${dollars === undefined ? '' : say` · 약 ${dollars.toFixed(3)}달러`}`;
 }
 /** 단계마다 쓴 양. 많이 쓴 순서 */
 export function stageRows({ ai }: Report): { name: string; tokens: string; share: string }[] {
   const weight = (s: Tokens) => costOf(ai.model, s) ?? s.input + s.output;
   const total = (ai.stages ?? []).reduce((n, s) => n + weight(s), 0);
-  return [...ai.stages ?? []].sort((a, b) => weight(b) - weight(a)).map((s) => ({ name: s.name, tokens: `입력 ${s.input.toLocaleString('ko-KR')} / 출력 ${s.output.toLocaleString('ko-KR')}`, share: `${Math.round(weight(s) / (total || 1) * 100)}%` }));
+  return [...ai.stages ?? []].sort((a, b) => weight(b) - weight(a)).map((s) => ({ name: s.name, tokens: say`입력 ${s.input.toLocaleString(locale())} / 출력 ${s.output.toLocaleString(locale())}`, share: `${Math.round(weight(s) / (total || 1) * 100)}%` }));
 }

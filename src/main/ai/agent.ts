@@ -1,5 +1,7 @@
 import { aboutShared, findSharedObjects } from '../analyzers/shared-objects.ts';
-import { CRITERIA, placeName } from '../../shared/criteria.ts';
+import { hiddenMark } from '../analyzers/code.ts';
+import { language, say } from '../../shared/lang.ts';
+import { CRITERIA, placeName, SEVERITY_NAME } from '../../shared/criteria.ts';
 import { makeFinding } from '../../shared/scoring.ts';
 import type { Finding, ItemKind, Mismatch, Removed, Severity, Strength, Trace } from '../../shared/types.ts';
 import { AiError, type AiClient, type Block, type Message, type Tool, type ToolResult, type ToolUse } from './client.ts';
@@ -86,7 +88,7 @@ const submitTool = (criteria: string[], signals: string[], traced: boolean, rule
     findings: { type: 'array', items: { type: 'object', required: ['criterion', 'severity', 'title', 'file', 'quote', 'why', 'fix', 'wrong_behavior'], properties: {
       wrong_behavior: { type: 'boolean', description: '코드가 실제 실행에서 틀린 결과를 내거나, 데이터를 빠뜨리거나, 멈추는 문제면 true. 구조, 속도, 테스트, 글에 대한 지적은 false' },
       criterion: { type: 'string', enum: criteria }, severity: { type: 'string', enum: ['critical', 'major', 'minor'] },
-      title: { ...text, description: '무엇이 문제인지 40자 이내로' }, file: { ...text, description: 'list_files에 나온 경로 그대로' },
+      title: { ...text, description: language() === 'en' ? '무엇이 문제인지 영어 80자 이내로' : '무엇이 문제인지 40자 이내로' }, file: { ...text, description: 'list_files에 나온 경로 그대로' },
       quote: { ...text, description: '문제를 보여 주는 원문 1~3줄. 줄 번호를 빼고 글자 그대로 옮깁니다. 원문에 없으면 지적이 버려집니다.' },
       why: { ...text, description: '어떤 상황에서 어떤 피해가 생기는지' }, fix: { ...text, description: '무엇을 어떻게 바꾸면 되는지 구체적으로' },
       previous_id: { ...text, description: '지난 검사의 지적이 그대로 남아 있을 때 그 번호' },
@@ -110,9 +112,19 @@ const COMMON = `
 - "[가린 비밀 정보]"는 이 프로그램이 가린 것입니다. 이미 따로 감점했으니 보고하지 않습니다.
 - 조사가 끝나면 반드시 submit_review 도구를 호출합니다. 글로만 답하면 결과가 저장되지 않습니다.`;
 
+/**
+ * 지침은 어느 언어에서나 같은 것을 쓰고 결과를 쓰는 언어만 바꾼다. 지침까지 옮기면 찾는 기준이 언어마다 달라진다.
+ * 인용은 원문과 글자까지 같아야 하므로 옮기지 않게 한다.
+ */
+function common(): string {
+  const rules = COMMON.replace('[가린 비밀 정보]', hiddenMark());
+  return language() === 'ko' ? rules : rules.replace('- 모든 글은 자연스러운 한국어 존댓말로 씁니다.', `- IMPORTANT: Write every text field you submit in natural, plain English. This covers titles, reasons, fixes, opinions, strengths, rules, inputs, expected and actual results. These instructions and the project may be in Korean, but the user reads only English, so never submit Korean text of your own.
+- The only exceptions are exact copies of the source: quote, rule_quote, plan_quote and basis must be copied character for character in their original language, and names from the code stay as they are.`);
+}
+
 export async function runAgent(task: AgentTask, hooks: AgentHooks): Promise<AgentResult> {
   const criteria = CRITERIA[task.kind].filter((c) => task.criteria.includes(c.key));
-  const system = [task.skill.body, ...task.extraSkills.map((s) => `# 추가 지침: ${s.name}\n${s.body}`), COMMON, knowledgeNote(task.knowledge),
+  const system = [task.skill.body, ...task.extraSkills.map((s) => `# 추가 지침: ${s.name}\n${s.body}`), common(), knowledgeNote(task.knowledge),
     `# 평가 항목\n${criteria.map((c) => `- ${c.key}: ${c.name} (${c.checks})`).join('\n')}`].filter(Boolean).join('\n\n');
   const previous = task.previous?.length ? `\n\n지난 검사에서 나온 지적입니다. 아직 남아 있는지 확인하고, 남아 있으면 previous_id에 번호를 적어 다시 보고하세요.\n${task.previous.map((f, i) => `P${i + 1}. [${f.criterion}] ${f.title} (${f.where[0]?.file ?? ''})`).join('\n')}` : '';
   const listed = signalsOf(task.skill.body);
@@ -123,15 +135,15 @@ export async function runAgent(task: AgentTask, hooks: AgentHooks): Promise<Agen
   const inline = task.part ?? (task.tools?.length && !task.observed ? null : inlineCorpus(task.corpus));
   const input = await converse(system, withImages(task.briefing + suspicions + previous + (inline ? `\n\n${inline}` : ''), task.images), tools, 'submit_review', hooks, task.maxTurns ?? 40, async (call) => {
     const extra = task.tools?.find((t) => t.tool.name === call.name);
-    if (extra) { hooks.log(`${task.skill.name}: ${extra.describe}`); return extra.run(call.input); }
-    return readCorpus(call, task.corpus, (message) => hooks.log(`${task.skill.name}: ${message}`));
+    if (extra) { hooks.log(`${say(task.skill.name)}: ${extra.describe}`); return extra.run(call.input); }
+    return readCorpus(call, task.corpus, (message) => hooks.log(`${say(task.skill.name)}: ${message}`));
   }, (draft) => {
     const result = collect(draft, task);
     const missing = result.unsupported;
     const unchecked = uncheckedSignals(draft, signals, result.findings);
     const untraced = task.traced ? traceProblem(draft, result.findings) + skippedRules(draft, task.rules ?? []) : unsettled(draft, result.findings, task);
     if (!missing.length && !unchecked.length && !untraced) return null;
-    hooks.log(`${task.skill.name}: ${missing.length ? '평가와 지적이 맞지 않아' : untraced ? '계산과 지적이 맞지 않아' : '의심할 신호를 모두 확인하지 않아'} 다시 제출하게 함`);
+    hooks.log(`${say(task.skill.name)}: ${missing.length ? say('평가와 지적이 맞지 않아 다시 제출하게 함') : untraced ? say('계산과 지적이 맞지 않아 다시 제출하게 함') : say('의심할 신호를 모두 확인하지 않아 다시 제출하게 함')}`);
     const signalNote = untraced + (unchecked.length ? `다음 의심할 신호를 다시 대조하세요. 해당하면 원문을 인용한 지적을 findings에 넣고 그 title을 finding_title에 적습니다. 한 지적이 여러 신호를 다루면 why에 모두 적습니다. 해당하지 않으면 found를 false로 하고 이유를 적습니다.\n${unchecked.map((n) => `${n}. ${signals[n - 1]}`).join('\n')}\n\n` : '');
     if (!missing.length) return `제출을 받지 않았습니다. ${signalNote}나머지 결과도 모두 담아 submit_review를 다시 호출하세요.`;
     return `제출을 받지 않았습니다. ${signalNote}다음 항목은 has_problem이 true인데 원문에서 확인되는 지적이 없습니다: ${missing.join(', ')}. 실제 문제라면 quote를 원문 글자 그대로 넣어 findings에 추가하세요. 정보가 없다는 지적이라면 그 정보가 있어야 할 문장을 인용합니다. 문제가 아니라면 has_problem을 false로 하고 text를 고치세요. 나머지 결과도 모두 담아 submit_review를 다시 호출하세요.`;
@@ -221,7 +233,7 @@ async function converse(system: string, prompt: Block[], tools: Tool[], finalToo
     const reply = await hooks.client.send(system, messages, tools, hooks.signal);
     hooks.usage(reply.inputTokens, reply.outputTokens, reply.cachedTokens);
     spent += reply.inputTokens;
-    if (reply.stop === 'refused') throw new AiError('AI가 이 자료의 검토를 거절했습니다.', false);
+    if (reply.stop === 'refused') throw new AiError(say('AI가 이 자료의 검토를 거절했습니다.'), false);
     const calls = reply.content.filter((b): b is ToolUse => b.type === 'tool_use');
     const final = reply.stop === 'truncated' ? undefined : calls.find((c) => c.name === finalTool);
     const problem = final && rejections < MAX_REJECTIONS && turn < maxTurns ? reject(final.input) : null;
@@ -231,17 +243,17 @@ async function converse(system: string, prompt: Block[], tools: Tool[], finalToo
     const results: Block[] = [];
     for (const call of calls) results.push(problem && call.name === finalTool ? { type: 'tool_result', tool_use_id: call.id, content: problem, is_error: true } : await respond(call, reply.stop === 'truncated', execute, hooks.signal));
     if (!calls.length) {
-      if (++reminders > 2) throw new AiError('AI가 결과를 제출하지 않았습니다.', false);
+      if (++reminders > 2) throw new AiError(say('AI가 결과를 제출하지 않았습니다.'), false);
       results.push({ type: 'text', text: `조사를 마쳤다면 ${finalTool} 도구로 결과를 제출하세요.` });
     } else if (spent > MAX_AGENT_TOKENS && !final) {
       // 읽은 내용을 매번 다시 보내므로 오래 돌수록 비용이 빠르게 는다.
-      if (++warned > 3) throw new AiError('AI가 읽을 분량을 넘기고도 결과를 제출하지 않았습니다.', false);
+      if (++warned > 3) throw new AiError(say('AI가 읽을 분량을 넘기고도 결과를 제출하지 않았습니다.'), false);
       results.push({ type: 'text', text: `읽을 수 있는 분량을 다 썼습니다. 더 읽지 말고 지금까지 확인한 내용으로 바로 ${finalTool} 도구를 호출하세요.` });
     } else if (turn >= maxTurns - 3) results.push({ type: 'text', text: `남은 횟수가 거의 없습니다. 지금까지 확인한 내용으로 ${finalTool} 도구를 호출하세요.` });
     if (reply.content.length) messages.push({ role: 'user', content: results });
     else (messages.at(-1)!.content).push(...results);
   }
-  throw new AiError('AI가 정해진 횟수 안에 검토를 끝내지 못했습니다.', false);
+  throw new AiError(say('AI가 정해진 횟수 안에 검토를 끝내지 못했습니다.'), false);
 }
 
 async function respond(call: ToolUse, truncated: boolean, execute: (call: ToolUse) => Promise<string>, signal: AbortSignal): Promise<ToolResult> {
@@ -307,7 +319,7 @@ async function readCorpus(call: ToolUse, corpus: Corpus, log: (text: string) => 
     const file = String(input.file);
     const body = corpus.get(file);
     if (body === undefined) throw new Error(`${file} 파일이 없습니다. list_files로 경로를 확인하세요.`);
-    log(`${file} 읽는 중`);
+    log(say`${file} 읽는 중`);
     const lines = linesOf(body);
     const start = Math.max(1, Number(input.start) || 1);
     const end = Math.min(lines.length, Number(input.end) || lines.length, start + MAX_READ_LINES - 1);
@@ -316,7 +328,7 @@ async function readCorpus(call: ToolUse, corpus: Corpus, log: (text: string) => 
   if (call.name === 'search') {
     const words = String(input.query ?? '').toLowerCase().split('|').map((w) => w.trim()).filter(Boolean);
     if (!words.length) throw new Error('찾을 글자를 입력하세요.');
-    log(`"${words.slice(0, 3).join(', ').slice(0, 60)}" 찾는 중`);
+    log(say`"${words.slice(0, 3).join(', ').slice(0, 60)}" 찾는 중`);
     const hits: string[] = [];
     for (const [name, body] of corpus) for (const [index, line] of linesOf(body).entries()) {
       if (hits.length >= 120) return `${hits.join('\n')}\n… 결과가 많아 줄였습니다.`;
@@ -362,13 +374,13 @@ function collect(input: Record<string, unknown>, task: AgentTask): AgentResult {
     const observed = task.observations?.some((o) => locateQuote(o, quote) !== null) ?? false;
     const body = task.corpus.get(file);
     const line = body === undefined ? null : locateQuote(body, quote);
-    if (!task.criteria.includes(requested) || !['critical', 'major', 'minor'].includes(severity) || !title || (line === null && !observed)) { result.discarded.push({ title: title || '제목 없는 지적', reason: line === null && !observed ? '인용한 내용을 원문에서 찾지 못했습니다.' : '지적의 형식이 맞지 않습니다.' }); continue; }
+    if (!task.criteria.includes(requested) || !['critical', 'major', 'minor'].includes(severity) || !title || (line === null && !observed)) { result.discarded.push({ title: title || say('제목 없는 지적'), reason: line === null && !observed ? say('인용한 내용을 원문에서 찾지 못했습니다.') : say('지적의 형식이 맞지 않습니다.') }); continue; }
     // 구조나 성능, 테스트를 보던 에이전트가 찾았어도 잘못 동작하는 문제는 기능 완성도에서 감점한다.
     const fromTests = bug && requested === 'tests' && line !== null && !isTest({ path: file });
     const criterion = bug && (['quality', 'performance'].includes(requested) || fromTests) ? 'function' : requested;
     const old = /^P\d+$/.test(string(row.previous_id)) ? task.previous?.[Number(string(row.previous_id).slice(1)) - 1] : undefined;
     const finding = makeFinding({ rule: hash(quote), criterion, severity, title, bug, why: string(row.why), fix: string(row.fix), evidence: quote.replace(/^\s*\d+\t/gm, ''),
-      where: [line !== null ? { file, line, page: pageOfLine(body!, line) } : { file: RUNTIME_FILE }], how: line === null ? 'run' : 'ai' });
+      where: [line !== null ? { file, line, page: pageOfLine(body!, line) } : { file: say(RUNTIME_FILE) }], how: line === null ? 'run' : 'ai' });
     if (old?.criterion === criterion) finding.fingerprint = old.fingerprint;
     // 같은 문장에서 나온 다른 문제끼리 섞이지 않게 한다.
     if (result.findings.some((f) => f.fingerprint === finding.fingerprint)) finding.fingerprint += `:${hash(title)}`;
@@ -405,9 +417,9 @@ function collect(input: Record<string, unknown>, task: AgentTask): AgentResult {
   }
   for (const row of rows(input.mismatches)) {
     const planLine = locateQuote(task.corpus.get(string(row.plan_file)) ?? '', string(row.plan_quote));
-    if (planLine === null) { result.discarded.push({ title: string(row.plan, 120) || '기획 대조', reason: '인용한 기획 내용을 원문에서 찾지 못했습니다.' }); continue; }
+    if (planLine === null) { result.discarded.push({ title: string(row.plan, 120) || say('기획 대조'), reason: say('인용한 기획 내용을 원문에서 찾지 못했습니다.') }); continue; }
     const codeFile = string(row.code_file);
-    result.mismatches.push({ plan: string(row.plan, 200), planWhere: placeName({ file: string(row.plan_file), line: planLine, page: pageOfLine(task.corpus.get(string(row.plan_file))!, planLine) }), code: string(row.code, 200), codeWhere: task.corpus.has(codeFile) ? codeFile : '구현을 찾지 못함' });
+    result.mismatches.push({ plan: string(row.plan, 200), planWhere: placeName({ file: string(row.plan_file), line: planLine, page: pageOfLine(task.corpus.get(string(row.plan_file))!, planLine) }), code: string(row.code, 200), codeWhere: task.corpus.has(codeFile) ? codeFile : say('구현을 찾지 못함') });
   }
   return result;
 }
@@ -447,7 +459,7 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
   if (!findings.length && !rules.length && review.strengths.length < 2 && !(review.opinions.length && dropped.length) && !(confirmed.length && (clean.length || calm.length || pairs.length))) return { kept: [], wrongRules: [], removed: [], strengths: review.strengths, opinions: {} };
   const tool: Tool = { name: 'submit_verdicts', description: '모든 지적의 판정을 한 번에 제출합니다.', input_schema: { type: 'object', required: ['verdicts', ...(rules.length ? ['rules'] : []), ...(review.strengths.length ? ['strengths'] : []), ...(clean.length ? ['clean_opinions'] : []), ...(pairs.length ? ['same_line'] : [])], properties: { verdicts: { type: 'array', items: { type: 'object', required: ['number', 'title', 'when', 'basis', 'harm', 'verdict', 'reason'], properties: { number: { type: 'integer', description: '검증할 지적의 번호' }, title: { ...text, description: '그 번호의 지적 제목을 글자 그대로. 다른 지적의 판정과 섞이지 않게 확인하는 데 씁니다.' }, when: { type: 'string', enum: Object.keys(WHEN), description: `이 문제가 생기는 상황. 판정보다 먼저 고릅니다.\n${Object.entries(WHEN).map(([key, value]) => `${key}: ${value}`).join('\n')}` }, basis: { ...text, description: '그 상황이 실제로 생긴다는 근거를 원문 한 줄 그대로. 동작을 약속한 문서나 주석의 문장, 또는 그 값을 넘기는 호출부의 코드입니다. 지적한 줄 자체는 근거가 아닙니다. 찾지 못하면 빈 글자' }, harm: { type: 'string', enum: Object.keys(HARM), description: `문제가 생긴 뒤 남는 피해.\n${Object.entries(HARM).map(([key, value]) => `${key}: ${value}`).join('\n')}` }, verdict: { type: 'string', enum: ['keep', 'drop'] }, severity: { type: 'string', enum: ['critical', 'major', 'minor'] },
       duplicate_of: { type: 'integer', description: '함께 검증하는 다른 지적과 겹쳐서 drop하면 남길 지적의 번호, 아니면 0' },
-      same_as_known: { ...text, description: '이미 감점하기로 한 문제와 겹쳐서 drop하면 그 문제의 기호(예: K3), 아니면 빈 글자' }, reason: { ...text, description: '사용자가 읽을 이유. 사용자는 번호를 볼 수 없으니 쓰지 않습니다. 심각도는 critical, major, minor 대신 심각, 보통, 가벼움이라고 씁니다.' } } } },
+      same_as_known: { ...text, description: '이미 감점하기로 한 문제와 겹쳐서 drop하면 그 문제의 기호(예: K3), 아니면 빈 글자' }, reason: { ...text, description: `사용자가 읽을 이유. 사용자는 번호를 볼 수 없으니 쓰지 않습니다. 심각도는 critical, major, minor 대신 ${Object.values(SEVERITY_NAME).join(', ')}이라고 씁니다.` } } } },
     rules: { type: 'array', description: '규칙 검사 지적을 하나도 빠짐없이 판정합니다.', items: { type: 'object', required: ['number', 'correct', 'reason'], properties: { number: { type: 'integer' }, correct: { type: 'boolean', description: '표시한 위치 중 하나라도 실제로 그 문제면 true. 모두 착각이 분명할 때만 false' }, reason: text } } },
     strengths: { type: 'array', description: '잘된 점을 하나도 빠짐없이 번호 순서대로 판정합니다.', items: { type: 'object', required: ['number', 'praised', 'same_as', 'conflicts_with', 'contradicts'], properties: {
       conflicts_with: { type: 'integer', description: '이 잘된 점이 칭찬한 코드, 순서, 방식을 문제의 원인이라고 한 최종 지적의 번호. 최종 지적을 처음부터 끝까지 대조한 뒤 적습니다. 없으면 0' },
@@ -461,7 +473,7 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
     ...(pairs.length ? { same_line: { type: 'array', description: '같은 줄을 가리키는 지적의 짝을 하나도 빠짐없이 판정합니다.', items: { type: 'object', required: ['pair', 'reason', 'one_fix'], properties: { pair: { type: 'integer' }, reason: { ...text, description: '두 지적의 보완 방안이 각각 무엇이고 같은 수정인지' }, one_fix: { type: 'boolean', description: '남길 지적만 고치면 뺄 지적도 저절로 해결되면 true. 따로 고쳐야 하면 false' } } } } } : {}),
     wrong_traces: { type: 'array', description: '규칙 계산에서 약속과 같다고 한 줄 가운데, 최종 지적이 틀렸다고 한 바로 그 동작을 맞다고 계산한 줄. 넣은 값이 달라 지적의 문제가 드러나지 않았을 뿐인 줄은 적지 않습니다. 없으면 빈 목록', items: { type: 'object', required: ['number', 'conflicts_with'], properties: {
       number: { type: 'integer', description: '계산 줄의 번호(T 뒤의 숫자)' }, conflicts_with: { type: 'integer', description: '어긋나는 최종 지적의 번호' } } } } } } };
-  const system = [skill.body, ...extraSkills.map((s) => s.body), COMMON.replaceAll('submit_review', 'submit_verdicts')].join('\n\n');
+  const system = [skill.body, ...extraSkills.map((s) => s.body), common().replaceAll('submit_review', 'submit_verdicts')].join('\n\n');
   const inline = inlineCorpus(corpus);
   // 검증할 지적도 1번부터 시작하므로 번호가 겹치면 엉뚱한 지적에 판정을 붙인다.
   const listed = confirmed.map((f, i) => `${findings.length ? 'K' : ''}${i + 1}. [${f.criterion}] ${f.title}${f.where[0] ? ` (${placeName(f.where[0])})` : ''}${findings.length ? '' : `: ${f.why.slice(0, 200)}`}`).join('\n');
@@ -473,7 +485,7 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
     const around = body && line ? linesOf(body).slice(Math.max(0, line - 16), line + 20).map((l, n) => `${Math.max(1, line - 15) + n}\t${l.slice(0, 400)}`).join('\n') : f.evidence ?? '';
     return `## ${i + 1}. [${f.criterion}/${f.severity}] ${f.title}\n위치: ${file}${line ? `:${line}` : ''}\n이유: ${f.why}${inline && line ? '' : `\n<원문>\n${around}\n</원문>`}`;
   }).join('\n\n')}\n\n# 규칙 검사 지적\n글자 모양만 보고 찾은 것이라 착각일 수 있습니다. 코드를 보고 판정하세요.\n${rules.map((f, i) => `${i + 1}. ${f.title}: ${f.why}\n${f.where.slice(0, 3).map((w) => excerpt(corpus, w)).join('\n')}`).join('\n\n') || '없음'}\n\n# 잘된 점\n${review.strengths.map((s, i) => `${i + 1}. ${s.title} (${s.where})`).join('\n') || '없음'}\n\n# 평가 글\n${review.opinions.map((o) => `- ${o.criterion}: ${o.text}`).join('\n') || '없음'}${findings.length && ran.length ? `\n\n# 프로젝트의 코드를 실제로 실행해 나온 결과\n실제 결과는 프로그램이 출력한 값이므로 사실입니다. 약속한 결과는 AI가 문서에서 구한 것이라 틀릴 수 있습니다.\n${ran.map((t) => `- ${t.rule} | 넣은 값: ${t.input} | 약속: ${t.expected} | 실행 결과: ${t.actual}${t.finding ? ` | 이어진 지적: ${t.finding}` : ''}`).join('\n')}` : ''}${clean.length ? `\n\n# 지적이 남지 않은 항목\n${clean.map((o) => o.criterion).join(', ')}\n이 항목들의 평가 글(고쳤으면 고친 글)을 clean_opinions에서 하나씩 판정합니다.` : ''}${pairs.length ? `\n\n# 같은 줄을 가리키는 지적의 짝\n${pairs.map(([drop, keep], n) => `${n + 1}. 남길 지적: ${keep.title} (보완: ${keep.fix.slice(0, 300)}) / 뺄 지적: ${drop.title} (보완: ${drop.fix.slice(0, 300)})`).join('\n')}` : ''}${calm.length ? `\n\n# 규칙 계산에서 약속과 같다고 한 줄\n${calm.map(({ t }, n) => `T${n + 1}. ${t.rule} | 넣은 값: ${t.input} | 실제 결과: ${t.actual}`).join('\n')}` : ''}${inline ? `\n\n${inline}` : documentsFor(findings, corpus)}`;
-  const input = await converse(system, withImages(prompt, images), [...TOOLS, tool], 'submit_verdicts', hooks, 25, (call) => readCorpus(call, corpus, (m) => hooks.log(`${skill.name}: ${m}`)), (draft) => {
+  const input = await converse(system, withImages(prompt, images), [...TOOLS, tool], 'submit_verdicts', hooks, 25, (call) => readCorpus(call, corpus, (m) => hooks.log(`${say(skill.name)}: ${m}`)), (draft) => {
     const answers = new Map(rows(draft.strengths).map((r) => [Number(r.number), r]));
     const missing = review.strengths.map((_, i) => i + 1).filter((n) => !Number.isInteger(answers.get(n)?.same_as));
     const judged = new Set(rows(draft.rules).filter((r) => typeof r.correct === 'boolean').map((r) => Number(r.number)));
@@ -497,7 +509,7 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
   const kept = findings.flatMap((finding, index) => {
     const number = index + 1;
     const verdict = verdicts.get(number);
-    if (verdict?.verdict === 'keep') hooks.log(`재검증: ${finding.title} (상황: ${string(verdict.when) || '없음'}, 근거: ${string(verdict.basis, 200) || '없음'})`);
+    if (verdict?.verdict === 'keep') hooks.log(say`재검증: ${finding.title} (상황: ${string(verdict.when) || say('없음')}, 근거: ${string(verdict.basis, 200) || say('없음')})`);
     if (unreliable.has(number)) return [finding];
     if (!verdict || verdict.verdict !== 'keep') {
       const other = twin(number);
@@ -506,37 +518,37 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
       // 사용자는 K3 같은 기호를 볼 수 없으므로 이미 감점한 문제와 겹칠 때도 제목으로 알려 준다.
       const known = verdict?.verdict === 'drop' ? confirmed[Number(/^K(\d+)$/.exec(string(verdict.same_as_known).trim())?.[1]) - 1] : undefined;
       const same = other ? findings[other - 1] : known;
-      removed.push(same ? { title: finding.title, reason: `"${same.title}" 지적과 겹칩니다.`, duplicate: true } : { title: finding.title, reason: string(verdict?.reason, 300) || '근거가 부족합니다.' });
+      removed.push(same ? { title: finding.title, reason: say`"${same.title}" 지적과 겹칩니다.`, duplicate: true } : { title: finding.title, reason: string(verdict?.reason, 300) || say('근거가 부족합니다.') });
       return [];
     }
     const unlikely = UNLIKELY[string(verdict.when)];
     if (unlikely?.criteria.includes(finding.criterion)) {
-      removed.push({ title: finding.title, reason: unlikely.reason });
+      removed.push({ title: finding.title, reason: say(unlikely.reason) });
       return [];
     }
     const when = string(verdict.when);
     const scan = finding.criterion === 'performance' && finding.how === 'ai';
     if (scan && !['large', 'quadratic', 'repeats_io', 'outside'].includes(when)) {
-      removed.push({ title: finding.title, reason: UNLIKELY.grows.reason });
+      removed.push({ title: finding.title, reason: say(UNLIKELY.grows.reason) });
       return [];
     }
     const severity = scan && (when === 'quadratic' || (when === 'large' && !grounded(string(verdict.basis, 400), finding, corpus))) ? 'minor' : string(verdict.severity) as Severity;
     const final = order.includes(severity) && order.indexOf(severity) < order.indexOf(finding.severity) ? severity : finding.severity;
     if (final === 'minor' && (finding.criterion === 'function' || finding.criterion === 'stability') && documented && !grounded(string(verdict.basis, 400), finding, corpus) && !aboutShared(shared, finding.where, `${finding.title} ${finding.why}`)) {
-      removed.push({ title: finding.title, reason: '이 상황이 실제로 생긴다는 근거를 문서나 호출하는 코드에서 찾지 못했습니다.' });
+      removed.push({ title: finding.title, reason: say('이 상황이 실제로 생긴다는 근거를 문서나 호출하는 코드에서 찾지 못했습니다.') });
       return [];
     }
     // 문서가 약속한 평범한 사용에서 틀리는 것이 원문으로 확인되면 가벼움이 아니고, 틀린 자료가 남으면 심각이다.
     if (finding.bug && when === 'normal' && grounded(string(verdict.basis, 400), finding, corpus)) {
       const least: Severity = verdict.harm === 'kept_wrong' ? 'critical' : 'major';
       if (order.indexOf(final) < order.indexOf(least)) {
-        if (least !== finding.severity) hooks.log(`심각도를 규칙에 맞춤: ${finding.title} (${least === 'critical' ? '틀린 자료가 남음' : '문서의 약속을 어김'})`);
+        if (least !== finding.severity) hooks.log(say`심각도를 규칙에 맞춤: ${finding.title} (${least === 'critical' ? say('틀린 자료가 남음') : say('문서의 약속을 어김')})`);
         return [least === finding.severity ? finding : { ...finding, severity: least, points: makeFinding({ ...finding, rule: '', severity: least }).points }];
       }
     }
     // 그 밖에는 검증이 심각도를 낮출 수만 있다.
     if (!order.includes(severity) || order.indexOf(severity) >= order.indexOf(finding.severity)) return [finding];
-    hooks.log(`심각도를 낮춤: ${finding.title} (${string(verdict.reason, 200)})`);
+    hooks.log(say`심각도를 낮춤: ${finding.title} (${string(verdict.reason, 200)})`);
     return [{ ...finding, severity, points: makeFinding({ ...finding, rule: '', severity }).points }];
   });
   // 같은 것끼리 서로를 가리켜 둘 다 사라지지 않도록 앞 번호를 가리킬 때만 뺀다.
@@ -549,7 +561,7 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
     if (!original || row.mentions_problem !== true) continue;
     const counted = confirmed[Number(row.counted_as) - 1];
     const body = opinions[original.criterion] ?? original.text;
-    opinions[original.criterion] = `${body} ${counted && counted.criterion !== original.criterion ? `이 문제는 ${criterionName(counted.criterion)} 항목에서 감점했습니다.` : '다만 이 우려는 검증에서 실제 문제라는 근거가 부족해 감점하지 않았습니다.'}`;
+    opinions[original.criterion] = `${body} ${counted && counted.criterion !== original.criterion ? say`이 문제는 ${criterionName(counted.criterion)} 항목에서 감점했습니다.` : say('다만 이 우려는 검증에서 실제 문제라는 근거가 부족해 감점하지 않았습니다.')}`;
   }
   const doubts = rows(input.wrong_traces).flatMap((r): [number, Finding][] => {
     const row = calm[Number(r.number) - 1];
@@ -559,7 +571,7 @@ export async function verifyFindings(findings: Finding[], confirmed: Finding[], 
   const wrongRules = rows(input.rules).filter((r) => r.correct === false).flatMap((r) => {
     const finding = rules[Number(r.number) - 1];
     if (!finding) return [];
-    removed.push({ title: finding.title, reason: string(r.reason, 300) || '규칙 검사의 착각입니다.' });
+    removed.push({ title: finding.title, reason: string(r.reason, 300) || say('규칙 검사의 착각입니다.') });
     return [finding];
   });
   return { kept, wrongRules, removed, strengths: review.strengths.filter((_, i) => !unwanted.has(i + 1)), opinions, doubts, merged: rows(input.same_line).flatMap((r) => r.one_fix === true && pairs[Number(r.pair) - 1] ? [pairs[Number(r.pair) - 1]] : []) };
@@ -637,10 +649,10 @@ export async function recheckTraces(traces: Trace[], corpus: Corpus, skill: Skil
     number: { type: 'integer' }, steps: { ...text, description: '거친 함수와 변수의 값을 순서대로' }, actual: { ...text, description: '코드가 실제로 내는 결과' }, matches_expected: { type: 'boolean', description: 'actual이 약속한 결과와 같으면 true' },
     other_input: { ...text, description: '같은 규칙을 어길 수 있는, 성격이 다른 값 하나. 넣은 값이 경계면 구간의 한가운데, 한가운데면 경계. 바꾸는 기능이면 원래 값으로 되돌리기나 이미 있는 것을 다시 바꾸기. 순서가 있으면 거꾸로 넣기' },
     other_expected: { ...text, description: '규칙이 약속한, other_input의 결과' }, other_actual: { ...text, description: '코드를 따라가 구한, other_input의 실제 결과' }, other_matches: { type: 'boolean', description: 'other_actual이 other_expected와 같으면 true' } } } } } } };
-  const system = [skill.body, COMMON.replaceAll('submit_review', 'submit_checks'), knowledgeNote(knowledge)].filter(Boolean).join('\n\n');
+  const system = [skill.body, common().replaceAll('submit_review', 'submit_checks'), knowledgeNote(knowledge)].filter(Boolean).join('\n\n');
   const inline = inlineCorpus(corpus);
   const prompt = `다른 검토자가 아래 규칙을 계산했습니다. 그 결과는 일부러 보여 주지 않습니다. 넣은 값마다 코드를 처음부터 직접 따라가 실제 결과를 구하고, 약속한 결과와 같은지 판정하세요. 넣은 값 하나가 맞다고 규칙이 지켜지는 것은 아닙니다. 하필 버그가 드러나지 않는 값일 수 있으니, 규칙마다 성격이 다른 값을 스스로 하나 더 골라 똑같이 계산해 other_로 시작하는 칸에 적습니다. 표와 상수는 이름으로 짐작하지 말고, 적힌 순서 그대로 위에서부터 한 줄씩 값을 대입합니다. 지적이나 평가는 쓰지 않습니다.\n\n${targets.map((t, i) => `${i + 1}. 규칙: ${t.rule}\n   넣은 값: ${t.input}\n   약속한 결과: ${t.expected}`).join('\n')}${inline ? `\n\n${inline}` : ''}`;
-  const input = await converse(system, [{ type: 'text', text: prompt }], [...TOOLS, tool], 'submit_checks', hooks, 20, (call) => readCorpus(call, corpus, (m) => hooks.log(`${skill.name}: ${m}`)), (draft) => {
+  const input = await converse(system, [{ type: 'text', text: prompt }], [...TOOLS, tool], 'submit_checks', hooks, 20, (call) => readCorpus(call, corpus, (m) => hooks.log(`${say(skill.name)}: ${m}`)), (draft) => {
     const done = new Set(rows(draft.checks).filter((c) => typeof c.matches_expected === 'boolean' && typeof c.other_matches === 'boolean' && string(c.other_input)).map((c) => Number(c.number)));
     const missing = targets.map((_, i) => i + 1).filter((n) => !done.has(n));
     return missing.length ? `제출을 받지 않았습니다. ${missing.join(', ')}번 계산이 없습니다. 모든 계산을 담아 submit_checks를 다시 호출하세요.` : null;

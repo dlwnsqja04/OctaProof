@@ -1,5 +1,6 @@
 import { CRITERIA } from './criteria.ts';
 import type { Change, CriterionResult, Finding, How, ItemKind, Location, Mismatch, Section, Severity, Trace } from './types.ts';
+import { language, say } from './lang.ts';
 
 export const POINTS: Record<Severity, number> = { critical: 20, major: 12, minor: 5 };
 const MAX_REPEAT_POINTS = 5;
@@ -43,16 +44,16 @@ export const planName = (section: Section): '기획' | '문서' => section.crite
 /** 표의 값이 어떻게 나왔는지. 실행한 것과 AI가 계산한 것을 섞어 말하지 않는다. */
 export const traceNote = (traces: Trace[], rechecked = true) => {
   const ran = traces.filter((t) => t.ran).length;
-  const reckoned = !rechecked ? 'AI가 코드를 따라가며 한 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 검증·최종 지적과 어긋나면 확인 필요로 표시합니다.' : 'AI가 코드를 따라가며 두 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 두 번의 결과가 다르거나 검증·최종 지적과 어긋나면 확인 필요로 표시합니다.';
+  const reckoned = !rechecked ? say('AI가 코드를 따라가며 한 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 검증·최종 지적과 어긋나면 확인 필요로 표시합니다.') : say('AI가 코드를 따라가며 두 번 계산한 결과입니다. 프로그램을 실행한 것은 아닙니다. 두 번의 결과가 다르거나 검증·최종 지적과 어긋나면 확인 필요로 표시합니다.');
   if (!ran) return reckoned;
-  return `"실행함"은 AI가 쓴 확인용 코드로 프로젝트의 코드를 실제로 실행해 나온 값입니다.${ran < traces.length ? ` 나머지는 ${reckoned}` : ''}`;
+  return say`"실행함"은 AI가 쓴 확인용 코드로 프로젝트의 코드를 실제로 실행해 나온 값입니다.${ran < traces.length ? say` 나머지는 ${reckoned}` : ''}`;
 };
 export const orderTraces = (traces: Trace[]) => [...traces].sort((a, b) => rankTrace(a) - rankTrace(b));
 const rankTrace = (t: Trace) => t.disputed ? 1 : t.matches ? 2 : 0;
 export function traceSummary(traces: Trace[]): string {
   const disputed = traces.filter((t) => t.disputed).length;
   const ran = traces.filter((t) => t.ran).length;
-  return `${traces.length}건 중 ${traces.filter((t) => !t.matches && !t.disputed).length}건이 약속과 다름${disputed ? `, ${disputed}건은 확인 필요` : ''}${ran ? `, ${ran}건은 실제로 실행` : ''}`;
+  return say`${traces.length}건 중 ${traces.filter((t) => !t.matches && !t.disputed).length}건이 약속과 다름${disputed ? say`, ${disputed}건은 확인 필요` : ''}${ran ? say`, ${ran}건은 실제로 실행` : ''}`;
 }
 
 export function byUrgency(a: Finding, b: Finding): number {
@@ -84,7 +85,10 @@ function hasFinalConsonant(word: string): boolean {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code <= 11171 && code % 28 !== 0;
 }
-export const josa = (word: string, withFinal: string, without: string) => word + (hasFinalConsonant(word) ? withFinal : without);
+/** 문장 안에 넣을 항목 이름. 영어는 문장 가운데서 소문자로 쓴다. */
+const inSentence = (name: string) => language() === 'en' ? name.toLowerCase() : name;
+/** 영어에는 조사가 없으므로 낱말만 돌려준다. */
+export const josa = (word: string, withFinal: string, without: string) => language() === 'en' ? inSentence(word) : word + (hasFinalConsonant(word) ? withFinal : without);
 
 const average = (values: number[]) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
 
@@ -109,7 +113,7 @@ function total(kind: ItemKind, criteria: Pick<CriterionResult, 'key' | 'name' | 
   const [lowest] = criteria.filter((c) => c.score !== null && CORE[kind].includes(c.key)).sort((a, b) => a.score! - b.score!);
   if (mean === null || !lowest || mean <= lowest.score! + CORE_MARGIN) return { score: mean };
   const score = lowest.score! + CORE_MARGIN;
-  return { score, limited: `평균은 ${mean}점이지만 핵심 항목인 ${josa(lowest.name, '이', '가')} ${lowest.score}점이라 ${score}점까지만 줍니다.` };
+  return { score, limited: say`평균은 ${mean}점이지만 핵심 항목인 ${josa(lowest.name, '이', '가')} ${lowest.score}점이라 ${score}점까지만 줍니다.` };
 }
 
 export function buildSection(input: SectionInput): Section {
@@ -136,7 +140,7 @@ export function buildSection(input: SectionInput): Section {
     }
     return {
       ...criterion, score, previous: comparable ? before.score : null, basis, findings: own, improved, worsened,
-      reason: basis === 'none' ? input.reasons?.[criterion.key] ?? '평가할 근거가 없습니다.' : undefined,
+      reason: basis === 'none' ? input.reasons?.[criterion.key] ?? say('평가할 근거가 없습니다.') : undefined,
       opinion: input.opinions?.[criterion.key] || defaultOpinion(score, own, basis),
     };
   });
@@ -153,34 +157,34 @@ export function buildSection(input: SectionInput): Section {
 }
 
 function defaultOpinion(score: number | null, findings: Finding[], basis: string): string {
-  if (score === null) return '이번 검사에서는 평가하지 않았습니다.';
-  const limit = basis === 'basic' ? ' 규칙으로 찾을 수 있는 문제만 확인한 결과입니다.' : '';
-  if (!findings.length) return `감점할 문제를 찾지 못했습니다.${limit}`;
-  const count = findings.length > 1 ? `문제 ${findings.length}건을 찾았습니다. ` : '';
-  return `${count}가장 크게 감점된 문제는 "${findings[0].title}"입니다.${limit}`;
+  if (score === null) return say('이번 검사에서는 평가하지 않았습니다.');
+  const limit = basis === 'basic' ? say(' 규칙으로 찾을 수 있는 문제만 확인한 결과입니다.') : '';
+  if (!findings.length) return say`감점할 문제를 찾지 못했습니다.${limit}`;
+  const count = findings.length > 1 ? say`문제 ${findings.length}건을 찾았습니다. ` : '';
+  return say`${count}가장 크게 감점된 문제는 "${findings[0].title}"입니다.${limit}`;
 }
 
 function headline(scored: CriterionResult[], findings: Finding[]): string {
-  if (!scored.length) return '평가할 수 있는 항목이 없습니다';
+  if (!scored.length) return say('평가할 수 있는 항목이 없습니다');
   const sorted = [...scored].sort((a, b) => b.score! - a.score!);
   const weak = sorted.filter((c) => c.score! < 70).reverse().slice(0, 2).map((c) => c.name);
   const top = sorted[0];
   const critical = findings.filter((f) => f.severity === 'critical');
-  if (!weak.length && critical.length) return `기본은 갖췄지만, 꼭 고쳐야 할 문제가 ${critical.length}건 있습니다`;
+  if (!weak.length && critical.length) return say`기본은 갖췄지만, 꼭 고쳐야 할 문제가 ${critical.length}건 있습니다`;
   const bugs = findings.filter((f) => f.bug);
-  if (!weak.length && bugs.length) return `기본은 갖췄지만, 실제로 잘못 동작하는 문제가 ${bugs.length}건 있습니다`;
-  if (!weak.length && findings.filter((f) => f.severity === 'major').length >= 2) return '기본은 갖췄지만, 보완할 점이 있습니다';
-  if (!weak.length) return top.score! >= 90 && sorted.at(-1)!.score! >= 85 ? '전반적으로 탄탄합니다' : '큰 문제 없이 고르게 갖춰졌습니다';
-  const last = weak.length === 2 ? `${josa(weak[0], '과', '와')} ${weak[1]}` : weak[0];
-  if (top.score! < 70) return `${josa(last, '이', '가')} 특히 부족합니다`;
-  return `${josa(top.name, '은', '는')} 탄탄하지만, ${josa(last, '이', '가')} 부족합니다`;
+  if (!weak.length && bugs.length) return say`기본은 갖췄지만, 실제로 잘못 동작하는 문제가 ${bugs.length}건 있습니다`;
+  if (!weak.length && findings.filter((f) => f.severity === 'major').length >= 2) return say('기본은 갖췄지만, 보완할 점이 있습니다');
+  if (!weak.length) return top.score! >= 90 && sorted.at(-1)!.score! >= 85 ? say('전반적으로 탄탄합니다') : say('큰 문제 없이 고르게 갖춰졌습니다');
+  const last = weak.length === 2 ? say`${josa(weak[0], '과', '와')} ${weak[1]}` : weak[0];
+  if (top.score! < 70) return say`${josa(last, '이', '가')} 특히 부족합니다`;
+  return say`${josa(top.name, '은', '는')} 탄탄하지만, ${josa(last, '이', '가')} 부족합니다`;
 }
 
 function balance(scored: CriterionResult[]): string {
-  if (scored.length < 3) return '평가한 항목이 적어 균형은 판단하지 않았습니다.';
+  if (scored.length < 3) return say('평가한 항목이 적어 균형은 판단하지 않았습니다.');
   const sorted = [...scored].sort((a, b) => b.score! - a.score!);
   const gap = sorted[0].score! - sorted.at(-1)!.score!;
-  if (gap >= 40) return `${sorted[0].name} 쪽으로 치우쳐 있습니다. ${josa(sorted.at(-1)!.name, '과', '와')} ${gap}점 차이가 납니다.`;
-  if (gap >= 20) return `약간 치우쳐 있습니다. 가장 낮은 항목은 ${sorted.at(-1)!.name}입니다.`;
-  return '항목 사이의 균형이 잘 잡혀 있습니다.';
+  if (gap >= 40) return say`${inSentence(sorted[0].name)} 쪽으로 치우쳐 있습니다. ${josa(sorted.at(-1)!.name, '과', '와')} ${gap}점 차이가 납니다.`;
+  if (gap >= 20) return say`약간 치우쳐 있습니다. 가장 낮은 항목은 ${inSentence(sorted.at(-1)!.name)}입니다.`;
+  return say('항목 사이의 균형이 잘 잡혀 있습니다.');
 }

@@ -1,3 +1,4 @@
+import { say } from '../shared/lang.ts';
 import { BrowserWindow, session } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { isLocal } from './runner.ts';
@@ -55,14 +56,14 @@ export function createBrowser(onView: (url: string, image: string) => void): Tes
   };
   const act = async (index: number, action: string) => {
     const ok = await webContents.executeJavaScript(`(() => { const e = document.querySelector('[data-qa-index="${Math.trunc(index)}"]'); if (!e) return false; e.scrollIntoView({ block: 'center' }); ${action}; return true; })()`, true);
-    if (!ok) throw new Error(`${index}번 요소가 화면에 없습니다. 최신 목록의 번호를 쓰세요.`);
+    if (!ok) throw new Error(say`${index}번 요소가 화면에 없습니다. 최신 목록의 번호를 쓰세요.`);
     return snapshot();
   };
   return {
     problems,
     async open(url) {
-      if (!isLocal(url)) throw new Error('내 컴퓨터에서 실행 중인 주소만 열 수 있습니다.');
-      try { await webContents.loadURL(url); } catch (error) { if (!/ERR_ABORTED/.test((error as Error).message)) throw new Error(`${url} 화면을 열지 못했습니다. (${(error as Error).message})`); }
+      if (!isLocal(url)) throw new Error(say('내 컴퓨터에서 실행 중인 주소만 열 수 있습니다.'));
+      try { await webContents.loadURL(url); } catch (error) { if (!/ERR_ABORTED/.test((error as Error).message)) throw new Error(say`${url} 화면을 열지 못했습니다. (${(error as Error).message})`); }
       return snapshot();
     },
     click: (index) => act(index, 'e.click()'),

@@ -1,3 +1,4 @@
+import { say } from '../shared/lang.ts';
 import { execFile, spawn } from 'node:child_process';
 import { constants, existsSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -57,9 +58,9 @@ const versionOf = (command: string, args: string[], PATH: string) => new Promise
 async function findRuntime(language: LabLanguage, projects: CodeProject[], PATH: string, hook: string): Promise<Runtime | string> {
   if (language === 'javascript') {
     const [version, command] = (await versionOf('node', ['-p', 'process.versions.node + "\\n" + process.execPath'], PATH)).split(/\r?\n/);
-    if (!command) return 'Node.js가 설치되어 있지 않습니다.';
+    if (!command) return say('Node.js가 설치되어 있지 않습니다.');
     const [major, minor] = version.split('.').map(Number);
-    if (major < MIN_NODE[0] || (major === MIN_NODE[0] && minor < MIN_NODE[1])) return `Node.js ${MIN_NODE.join('.')} 이상이 필요합니다. 지금은 ${version}입니다.`;
+    if (major < MIN_NODE[0] || (major === MIN_NODE[0] && minor < MIN_NODE[1])) return say`Node.js ${MIN_NODE.join('.')} 이상이 필요합니다. 지금은 ${version}입니다.`;
     const help = await versionOf(command, ['--help'], PATH);
     const typed = help.includes('--experimental-transform-types') ? ['--experimental-transform-types'] : [];
     return { command, script: '_octaproof_probe.mjs', args: (script, allowed) => ['--no-warnings', '--max-old-space-size=1024', ...typed, '--permission', '--allow-fs-read=*', ...allowed.map((a) => `--allow-fs-write=${a}`), '--import', hook, script] };
@@ -75,7 +76,7 @@ async function findRuntime(language: LabLanguage, projects: CodeProject[], PATH:
     const command = await versionOf(name, ['-c', 'import sys; print(sys.executable if sys.version_info[0] == 3 else "")'], PATH);
     if (command) return { command: own ?? command, script: '_octaproof_probe.py', args: (script) => ['-B', script] };
   }
-  return 'Python 3이 설치되어 있지 않습니다.';
+  return say('Python 3이 설치되어 있지 않습니다.');
 }
 
 /** 맥에서 인터넷과 임시 폴더 밖의 쓰기를 막고, 열쇠가 있는 폴더를 읽지 못하게 한다. */
@@ -97,7 +98,7 @@ async function copyProject(from: string, to: string): Promise<void> {
     if (stat.isDirectory()) return source === from || !SKIPPED.has(name);
     if (!stat.isFile() || isEnvFile(name) || PRIVATE_FILE.test(name)) return false;
     bytes += stat.size;
-    if (++files > MAX_COPY_FILES || bytes > MAX_COPY_BYTES) throw new LabError('프로젝트가 커서 임시 복사본을 만들지 않았습니다.');
+    if (++files > MAX_COPY_FILES || bytes > MAX_COPY_BYTES) throw new LabError(say('프로젝트가 커서 임시 복사본을 만들지 않았습니다.'));
     return true;
   } });
 }
@@ -115,7 +116,7 @@ export async function openLab(parts: { name: string; project: CodeProject }[], s
   const projects = parts.map((p) => p.project);
   const sources = projects.flatMap((p) => p.files.filter((f) => isSource(f) && !isTest(f)));
   const wanted = (Object.keys(EXTENSIONS) as LabLanguage[]).filter((l) => sources.some((f) => EXTENSIONS[l].test(f.path)));
-  if (!wanted.length) throw new LabError('실제 실행은 Python과 JavaScript·TypeScript 코드만 지원합니다.');
+  if (!wanted.length) throw new LabError(say('실제 실행은 Python과 JavaScript·TypeScript 코드만 지원합니다.'));
   const stems = new Set(sources.map((f) => { const parsed = path.posix.parse(f.path); return ['index', '__init__', 'main'].includes(parsed.name) && parsed.dir ? path.posix.basename(parsed.dir) : parsed.name; }));
 
   const base = await realpath(await mkdtemp(path.join(tmpdir(), 'octaproof-lab-')));
@@ -167,7 +168,7 @@ export async function openLab(parts: { name: string; project: CodeProject }[], s
       if (typeof runtime === 'string') { problems.push(runtime); continue; }
       let result = await check(language, runtime);
       if (sandbox && !result.output.includes('ready')) { sandbox = false; result = await check(language, runtime); }
-      if (!result.output.includes('ready')) { problems.push(`확인용 코드를 시작하지 못했습니다. (${redact(result.output).slice(-300)})`); continue; }
+      if (!result.output.includes('ready')) { problems.push(say`확인용 코드를 시작하지 못했습니다. (${redact(result.output).slice(-300)})`); continue; }
       runtimes.set(language, runtime);
       if (result.output.includes('ready open')) unguarded.push(language);
     }
@@ -185,8 +186,8 @@ export async function openLab(parts: { name: string; project: CodeProject }[], s
         const result = await start(runtime, code);
         // 임시 폴더의 긴 경로는 읽는 데 방해만 된다.
         const output = redact(result.output).replaceAll(/\S*octaproof-lab-[^\s/\\]+[/\\]runs[/\\]\d+[/\\]/g, '').trim();
-        const note = result.timedOut ? `\n[${(options.runTimeout ?? RUN_TIMEOUT) / 1000}초가 지나 멈췄습니다]` : result.code ? `\n[종료 코드 ${result.code}]` : '';
-        const shown = `${output.length > MAX_OUTPUT ? `${output.slice(0, MAX_OUTPUT)}\n[뒤는 생략했습니다]` : output || '[출력 없음]'}${note}`;
+        const note = result.timedOut ? say`\n[${(options.runTimeout ?? RUN_TIMEOUT) / 1000}초가 지나 멈췄습니다]` : result.code ? say`\n[종료 코드 ${result.code}]` : '';
+        const shown = `${output.length > MAX_OUTPUT ? say`${output.slice(0, MAX_OUTPUT)}\n[뒤는 생략했습니다]` : output || say('[출력 없음]')}${note}`;
         runs.push({ language: language as LabLanguage, code: redact(code), output: shown });
         return { ok: true, output: shown };
       },

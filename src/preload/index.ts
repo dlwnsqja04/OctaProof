@@ -25,6 +25,7 @@ const api: Api = {
   exportReport: (id, format) => invoke('export', id, format),
   settings: () => invoke('settings'),
   saveSettings: (change) => invoke('save-settings', change),
+  setLanguage: (language) => invoke('set-language', language),
   testKey: () => invoke('test-key'),
   skills: () => invoke('skills'),
   openSkills: () => invoke('open-skills'),

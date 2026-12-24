@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { InputItem, RunCommand } from '../shared/types.ts';
 import { isTest, readProject, type CodeProject } from './intake.ts';
+import { say } from '../shared/lang.ts';
 
 const WINDOWS = process.platform === 'win32';
 const MAX_OUTPUT = 200_000;
@@ -24,17 +25,17 @@ export async function detectCommands(items: InputItem[]): Promise<RunCommand[]> 
       const directory = path.posix.dirname(file.path);
       const cwd = path.join(project.root, directory);
       const manager = existsSync(path.join(cwd, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(path.join(cwd, 'yarn.lock')) ? 'yarn' : 'npm';
-      const blocked = existsSync(path.join(cwd, 'node_modules')) || existsSync(path.join(project.root, 'node_modules')) ? undefined : `${manager} install을 먼저 해야 합니다.`;
+      const blocked = existsSync(path.join(cwd, 'node_modules')) || existsSync(path.join(project.root, 'node_modules')) ? undefined : say`${manager} install을 먼저 해야 합니다.`;
       const label = directory === '.' ? '' : ` (${directory})`;
       const add = (role: RunCommand['role'], name: string, title: string) => commands.push({ id: `${item.name}:${directory}:${role}`, itemId: item.id, role, label: title + label, command: `${manager} run ${name}`, cwd, blocked });
-      if (scripts.test && !/no test specified/.test(scripts.test)) add('test', 'test', '테스트 실행');
+      if (scripts.test && !/no test specified/.test(scripts.test)) add('test', 'test', say('테스트 실행'));
       const check = ['typecheck', 'type-check', 'build'].find((n) => scripts[n]);
-      if (check) add('build', check, check === 'build' ? '빌드 확인' : '타입 검사');
+      if (check) add('build', check, check === 'build' ? say('빌드 확인') : say('타입 검사'));
       const serve = ['dev', 'start', 'serve'].find((n) => scripts[n] && !/electron|expo|react-native/.test(scripts[n]));
-      if (serve) add('serve', serve, '프로그램을 켜고 화면 테스트');
+      if (serve) add('serve', serve, say('프로그램을 켜고 화면 테스트'));
     }
     const test = manifests.length ? undefined : testCommand(project);
-    if (test) commands.push({ id: `${item.name}:.:test`, itemId: item.id, role: 'test', label: '테스트 실행', command: test, cwd: project.root });
+    if (test) commands.push({ id: `${item.name}:.:test`, itemId: item.id, role: 'test', label: say('테스트 실행'), command: test, cwd: project.root });
   }
   return commands;
 }
@@ -110,7 +111,7 @@ export async function startServer(command: RunCommand, signal: AbortSignal, time
     let settled = false;
     const settle = (action: () => void) => { if (settled) return; settled = true; clearTimeout(timer); action(); };
     const fail = (message: string) => settle(() => { stopTree(child); reject(new ServerError(message, output.replace(ANSI, '').slice(-3000))); });
-    const timer = setTimeout(() => fail('1분 안에 접속 주소가 나오지 않았습니다.'), timeout);
+    const timer = setTimeout(() => fail(say('1분 안에 접속 주소가 나오지 않았습니다.')), timeout);
     const read = (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-MAX_OUTPUT);
       const plain = output.replace(ANSI, '');
@@ -120,7 +121,7 @@ export async function startServer(command: RunCommand, signal: AbortSignal, time
     child.stdout!.on('data', read);
     child.stderr!.on('data', read);
     child.once('error', (error) => fail(error.message));
-    child.once('close', (code) => fail(`프로그램이 바로 종료됐습니다. (종료 코드 ${code})`));
+    child.once('close', (code) => fail(say`프로그램이 바로 종료됐습니다. (종료 코드 ${code})`));
     signal.addEventListener('abort', () => { stopTree(child); settle(() => reject(signal.reason)); }, { once: true });
   });
 }
@@ -132,8 +133,8 @@ export class ServerError extends Error { constructor(message: string, readonly o
 export function localUrl(value: string): string | null {
   if (!value.trim()) return null;
   let url: URL;
-  try { url = new URL(/^https?:\/\//.test(value.trim()) ? value.trim() : `http://${value.trim()}`); } catch { throw new Error('실행 중인 주소를 다시 확인해 주세요. 예: http://localhost:3000'); }
-  if (!isLocal(url.href)) throw new Error('내 컴퓨터에서 실행 중인 주소(localhost)만 테스트할 수 있습니다.');
+  try { url = new URL(/^https?:\/\//.test(value.trim()) ? value.trim() : `http://${value.trim()}`); } catch { throw new Error(say('실행 중인 주소를 다시 확인해 주세요. 예: http://localhost:3000')); }
+  if (!isLocal(url.href)) throw new Error(say('내 컴퓨터에서 실행 중인 주소(localhost)만 테스트할 수 있습니다.'));
   return url.href;
 }
 export function isLocal(value: string): boolean {

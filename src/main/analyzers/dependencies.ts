@@ -2,6 +2,7 @@ import path from 'node:path';
 import { makeFinding } from '../../shared/scoring.ts';
 import type { Finding, Location } from '../../shared/types.ts';
 import { isLockFile, type CodeFile, type CodeProject } from '../intake.ts';
+import { say } from '../../shared/lang.ts';
 
 export interface Package { ecosystem: 'npm' | 'PyPI'; name: string; version: string; file: string }
 interface Manifest { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; scripts?: Record<string, string>; workspaces?: unknown }
@@ -32,7 +33,7 @@ export function analyzeDependencies(project: CodeProject): { evaluated: boolean;
     const base = path.posix.basename(file.path);
     if (base === 'package.json') {
       let manifest: Manifest;
-      try { manifest = JSON.parse(file.text) as Manifest; } catch { notes.push(`${file.path} 형식이 잘못되어 의존성을 읽지 못했습니다.`); continue; }
+      try { manifest = JSON.parse(file.text) as Manifest; } catch { notes.push(say`${file.path} 형식이 잘못되어 의존성을 읽지 못했습니다.`); continue; }
       const all = { ...manifest.dependencies, ...manifest.devDependencies };
       if (!Object.keys(all).length) continue;
       const lock = has(directory, ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
@@ -60,12 +61,12 @@ export function analyzeDependencies(project: CodeProject): { evaluated: boolean;
     else if (base === 'Cargo.toml' && /\[dependencies\]/.test(file.text) && !has(directory, ['Cargo.lock'])) missing.push({ file: file.path });
   }
   const undeclared = manifests.length || project.single ? [] : externalImports(project);
-  if (undeclared.length) findings.push(makeFinding({ rule: 'no-manifest', criterion: 'dependencies', severity: 'critical', title: '필요한 패키지 목록이 없음', where: undeclared.slice(0, 8).map((u) => u.where), count: 1, how: 'tool', evidence: `코드에서 쓰는 외부 패키지: ${undeclared.slice(0, 12).map((u) => u.name).join(', ')}`, why: '다른 컴퓨터에서 무엇을 설치해야 하는지 알 수 없고, 알려진 취약점도 확인할 수 없습니다.', fix: 'Python이면 requirements.txt나 pyproject.toml에, Node라면 package.json에 패키지와 버전을 적습니다.' }));
-  if (missing.length) findings.push(makeFinding({ rule: 'no-lock', criterion: 'dependencies', severity: 'critical', title: '잠금 파일이 없음', where: missing, how: 'tool', why: '설치할 때마다 다른 버전이 들어와 다른 컴퓨터에서 다르게 동작할 수 있습니다.', fix: '잠금 파일(package-lock.json 등)을 만들어 함께 보관합니다.' }));
-  if (loose.length) findings.push(makeFinding({ rule: 'loose-version', criterion: 'dependencies', severity: 'major', title: `버전을 정하지 않은 패키지 ${loose.length}개`, where: loose.slice(0, 8), count: loose.length, how: 'tool', why: '새 버전이 나오면 예고 없이 동작이 바뀔 수 있습니다.', fix: '확인한 버전으로 고정합니다.' }));
-  if (unused.length) findings.push(makeFinding({ rule: 'unused-package', criterion: 'dependencies', severity: unused.length >= 4 ? 'major' : 'minor', title: `안 쓰는 것으로 보이는 패키지 ${unused.length}개`, where: unused.slice(0, 8).map((u) => u.where), count: unused.length, how: 'tool', evidence: unused.slice(0, 8).map((u) => u.name).join(', '), why: '설치 시간과 보안 위험만 늘어납니다.', fix: '사용하지 않는지 확인한 뒤 제거합니다.' }));
+  if (undeclared.length) findings.push(makeFinding({ rule: 'no-manifest', criterion: 'dependencies', severity: 'critical', title: say('필요한 패키지 목록이 없음'), where: undeclared.slice(0, 8).map((u) => u.where), count: 1, how: 'tool', evidence: say`코드에서 쓰는 외부 패키지: ${undeclared.slice(0, 12).map((u) => u.name).join(', ')}`, why: say('다른 컴퓨터에서 무엇을 설치해야 하는지 알 수 없고, 알려진 취약점도 확인할 수 없습니다.'), fix: say('Python이면 requirements.txt나 pyproject.toml에, Node라면 package.json에 패키지와 버전을 적습니다.') }));
+  if (missing.length) findings.push(makeFinding({ rule: 'no-lock', criterion: 'dependencies', severity: 'critical', title: say('잠금 파일이 없음'), where: missing, how: 'tool', why: say('설치할 때마다 다른 버전이 들어와 다른 컴퓨터에서 다르게 동작할 수 있습니다.'), fix: say('잠금 파일(package-lock.json 등)을 만들어 함께 보관합니다.') }));
+  if (loose.length) findings.push(makeFinding({ rule: 'loose-version', criterion: 'dependencies', severity: 'major', title: say`버전을 정하지 않은 패키지 ${loose.length}개`, where: loose.slice(0, 8), count: loose.length, how: 'tool', why: say('새 버전이 나오면 예고 없이 동작이 바뀔 수 있습니다.'), fix: say('확인한 버전으로 고정합니다.') }));
+  if (unused.length) findings.push(makeFinding({ rule: 'unused-package', criterion: 'dependencies', severity: unused.length >= 4 ? 'major' : 'minor', title: say`안 쓰는 것으로 보이는 패키지 ${unused.length}개`, where: unused.slice(0, 8).map((u) => u.where), count: unused.length, how: 'tool', evidence: unused.slice(0, 8).map((u) => u.name).join(', '), why: say('설치 시간과 보안 위험만 늘어납니다.'), fix: say('사용하지 않는지 확인한 뒤 제거합니다.') }));
   const locked = packages.length > 0 || project.files.some((f) => /(^|\/)(go\.sum|Cargo\.lock|poetry\.lock|uv\.lock|pdm\.lock|Pipfile\.lock)$/.test(f.path));
-  if (manifests.length && locked && !missing.length && !loose.length) strengths.push({ title: '패키지 버전이 고정되어 있음', where: manifests[0].path });
+  if (manifests.length && locked && !missing.length && !loose.length) strengths.push({ title: say('패키지 버전이 고정되어 있음'), where: manifests[0].path });
   return { evaluated: manifests.length > 0 || undeclared.length > 0, findings, packages, strengths, notes };
 }
 
@@ -105,10 +106,10 @@ export async function checkVulnerabilities(packages: Package[], signal: AbortSig
     method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
     body: JSON.stringify({ queries: unique.map((p) => ({ package: { name: p.name, ecosystem: p.ecosystem }, version: p.version })) }),
   });
-  if (!response.ok) throw new Error(`취약점 데이터베이스 응답 오류(${response.status})`);
+  if (!response.ok) throw new Error(say`취약점 데이터베이스 응답 오류(${response.status})`);
   const { results } = await response.json() as { results: { vulns?: { id: string }[] }[] };
   const vulnerable = unique.filter((_, i) => results[i]?.vulns?.length);
   if (!vulnerable.length) return [];
-  return [makeFinding({ rule: 'vulnerable', criterion: 'dependencies', severity: vulnerable.length >= 3 ? 'critical' : 'major', title: `취약점이 알려진 패키지 ${vulnerable.length}개`, where: vulnerable.slice(0, 8).map((p) => ({ file: p.file })), count: vulnerable.length, how: 'tool',
-    evidence: vulnerable.slice(0, 6).map((p) => `${p.name} ${p.version} (${results[unique.indexOf(p)].vulns![0].id})`).join(', '), why: '공개된 취약점이라 공격 방법이 알려져 있을 수 있습니다.', fix: '취약점이 해결된 버전으로 올리고 동작을 다시 확인합니다.' })];
+  return [makeFinding({ rule: 'vulnerable', criterion: 'dependencies', severity: vulnerable.length >= 3 ? 'critical' : 'major', title: say`취약점이 알려진 패키지 ${vulnerable.length}개`, where: vulnerable.slice(0, 8).map((p) => ({ file: p.file })), count: vulnerable.length, how: 'tool',
+    evidence: vulnerable.slice(0, 6).map((p) => `${p.name} ${p.version} (${results[unique.indexOf(p)].vulns![0].id})`).join(', '), why: say('공개된 취약점이라 공격 방법이 알려져 있을 수 있습니다.'), fix: say('취약점이 해결된 버전으로 올리고 동작을 다시 확인합니다.') })];
 }

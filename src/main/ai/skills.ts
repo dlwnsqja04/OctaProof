@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { language, say } from '../../shared/lang.ts';
 
 export interface Skill { file: string; name: string; agent: string; criteria: string; body: string }
 
@@ -16,7 +17,7 @@ function parseFile(text: string) {
 
 export function parseSkill(file: string, text: string): Skill {
   const { meta, body } = parseFile(text);
-  if (!meta.agent || !body) throw new Error(`${path.basename(file)}: 맨 위 --- 사이에 agent 항목과 본문이 필요합니다.`);
+  if (!meta.agent || !body) throw new Error(say`${path.basename(file)}: 맨 위 --- 사이에 agent 항목과 본문이 필요합니다.`);
   return { file, name: meta.name || path.basename(file, '.md'), agent: meta.agent, criteria: meta.criteria ?? '', body: body.slice(0, MAX_SKILL_CHARS) };
 }
 
@@ -34,7 +35,7 @@ const list = (value?: string) => (value ?? '').split(',').map((v) => v.trim()).f
 
 export function parseKnowledge(file: string, text: string): Knowledge {
   const { meta, body } = parseFile(text);
-  if (!meta.agents || !body || !(meta.extensions || meta.match)) throw new Error(`${path.basename(file)}: agents와 본문, 그리고 extensions나 match가 필요합니다.`);
+  if (!meta.agents || !body || !(meta.extensions || meta.match)) throw new Error(say`${path.basename(file)}: agents와 본문, 그리고 extensions나 match가 필요합니다.`);
   const pattern = meta.match?.replace(/^\(\?i\)/, '');
   return { name: meta.name || path.basename(file, '.md'), agents: list(meta.agents), kinds: meta.kinds ? list(meta.kinds) : ['code'], extensions: list(meta.extensions),
     match: pattern ? new RegExp(pattern, pattern === meta.match ? 'm' : 'mi') : undefined, body };
@@ -67,8 +68,25 @@ security(보안), stability(안정성·기능), rules(규칙 계산), probe(실�
 alignment(기획 대조), plan(기획 검토), plan_spec(요구사항), paper(논문 실험), paper_review(논문 구성), doc(글 검토), runtime(실행 테스트), verify(검증)
 `;
 
+const SKILL_GUIDE_EN = `# Add your own skills
+
+Put .md files in this folder and the matching specialist agent will follow them on top of its built-in instructions.
+They apply from the next review. This README.md is not read.
+
+---
+name: Our team's security rules
+agent: security
+---
+
+- Every API must go through requireLogin. If one does not, report it as critical.
+
+Write each file like the example above. Values you can use for agent:
+security, stability (stability and features), rules (rule calculation), probe (running code to check), contracts (links between files), second (looking for missed problems), quality (code structure), performance, tests,
+alignment (comparing with the plan), plan (plan review), plan_spec (requirements), paper (paper experiments), paper_review (paper structure), doc (text review), runtime (testing the running program), verify (verification)
+`;
+
 export async function ensureUserSkillFolder(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true });
   const { writeFile } = await import('node:fs/promises');
-  await writeFile(path.join(directory, 'README.md'), SKILL_GUIDE, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
+  await writeFile(path.join(directory, 'README.md'), language() === 'en' ? SKILL_GUIDE_EN : SKILL_GUIDE, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
 }

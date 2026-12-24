@@ -1,4 +1,5 @@
 import type { CostOptions, Tokens, UsageSample } from './cost.ts';
+import type { Language } from './lang.ts';
 import type { ProviderId } from './providers.ts';
 
 export type ItemKind = 'code' | 'plan' | 'paper' | 'doc';
@@ -104,6 +105,8 @@ export interface Report {
   projectName: string;
   round: number;
   createdAt: string;
+  /** 글을 쓴 언어. 1.6.0 이전의 리포트에는 없고 모두 한국어다. */
+  language?: Language;
   durationMs: number;
   summary: string;
   items: InputItem[];
@@ -165,7 +168,7 @@ export interface StartRequest {
 }
 
 export interface ProviderSettings { hasKey: boolean; keySaved: boolean; model: string; models: string[] }
-export interface Settings { provider: ProviderId; providers: Record<ProviderId, ProviderSettings> }
+export interface Settings { language: Language; provider: ProviderId; providers: Record<ProviderId, ProviderSettings> }
 
 export interface Api {
   /** 맥은 파일과 폴더를 한 창에서 고를 수 있고, 윈도우는 창이 나뉜다. */
@@ -187,6 +190,7 @@ export interface Api {
   exportReport(id: string, format: 'pdf' | 'md'): Promise<string | null>;
   settings(): Promise<Settings>;
   saveSettings(change: { provider: ProviderId; apiKey?: string; model?: string }): Promise<Settings>;
+  setLanguage(language: Language): Promise<Settings>;
   testKey(): Promise<{ ok: boolean; message: string; settings: Settings }>;
   skills(): Promise<{ built: string[]; knowledge: string[]; user: string[]; errors: string[] }>;
   openSkills(): Promise<void>;

@@ -4,10 +4,12 @@
 
 > 8가지 기준으로 검증하고, 근거로 증명합니다.
 
-### ⬇️ 내려받기 (v1.5.0)
+### ⬇️ 내려받기 (v1.6.1)
 **[맥 (애플 실리콘) 다운로드](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-mac-arm64.zip)** · **[윈도우 (64비트) 다운로드](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-windows-x64.zip)**
 
 받은 zip의 압축을 풀고 앱을 엽니다. 처음 열 때 경고가 나오면 [여는 방법](#내려받기)을 보세요.
+
+> **지원 언어:** 한국어와 영어. 설정에서 바꿀 수 있고, 앱 화면과 새로 검사하는 리포트가 고른 언어로 나옵니다.
 
 코드, 기획서, 논문, 글을 넣으면 전문 AI 에이전트들이 나눠서 검사하고, 어디가 왜 부족한지 근거와 함께 보여 주는 데스크톱 앱입니다. 맥과 윈도우에서 동작합니다.
 
@@ -153,6 +155,7 @@ npm run package:win        # 윈도우
 - 작은 프로젝트 몇 개로 확인한 결과라 일반적인 성능으로 볼 수 없습니다. 다른 사람이 만든 코드로는 아직 확인하지 못했습니다.
 
 ## 현재 한계
+- **영어 리포트의 정확도는 아직 재지 않았습니다.** 위의 성능은 모두 한국어로 검사한 결과입니다. 검사 지침은 두 언어가 같고 결과를 쓰는 언어만 다릅니다.
 - **AI의 결과는 실행할 때마다 달라질 수 있습니다.** 같은 자료도 점수가 다르게 나올 수 있습니다.
 - 실제 실행은 적은 수의 시험으로만 확인했습니다. 화면, 서버, 외부 서비스가 있어야 하는 규칙은 실행하지 못합니다.
 - 예상 요금은 참고용입니다. 큰 프로젝트에서는 더 어긋날 수 있고, 요금을 모르는 모델은 토큰 수만 보여 줍니다.
@@ -164,7 +167,7 @@ npm run package:win        # 윈도우
 ## 구조
 | 위치 | 역할 |
 |---|---|
-| `src/shared` | 평가 기준, 점수 계산, 그래프 |
+| `src/shared` | 평가 기준, 점수 계산, 그래프, 언어(`lang.ts`, `en.ts`) |
 | `src/main/analyzers` | AI 없이 동작하는 규칙 검사 |
 | `src/main/ai` | Claude·OpenAI·Gemini 연결, 에이전트, 스킬 불러오기 |
 | `src/main/orchestrator.ts` | 전체 검사 순서와 에이전트 지휘 |
@@ -182,18 +185,20 @@ Electron, React, TypeScript로 만들었습니다.
 
 > Checked against eight criteria, proven with evidence.
 
-### ⬇️ Download (v1.5.0)
+### ⬇️ Download (v1.6.1)
 **[Mac (Apple silicon)](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-mac-arm64.zip)** · **[Windows (64-bit)](https://github.com/dlwnsqja04/OctaProof/releases/latest/download/OctaProof-windows-x64.zip)**
 
-Unzip the file and open the app. If you see a warning the first time, read [how to open it](#installing). The app's interface and reports are in Korean.
+Unzip the file and open the app. If you see a warning the first time, read [how to open it](#installing).
+
+> **Supported languages:** Korean and English. You can switch in Settings, and the app and new reports use the language you choose. The reports shown below were made in Korean and translated to show the English app.
 
 OctaProof is a desktop app for Mac and Windows. Give it code, a product plan, a research paper or any other text, and a team of specialist AI agents reviews it and shows what is weak and why, with evidence.
 
-![First screen of a report](docs/report.png)
+![First screen of a report](docs/report-en.png)
 
-![Strengths, weaknesses and what to fix first](docs/findings.png)
+![Strengths, weaknesses and what to fix first](docs/findings-en.png)
 
-![Table comparing what the documentation promises with what the code actually does when run](docs/executed.png)
+![Table comparing what the documentation promises with what the code actually does when run](docs/executed-en.png)
 
 ## What it does
 - **Balance at a glance:** Scores features, code quality, stability, security, tests, dependencies, performance and match with the plan, and draws them as a polygon chart. Plans, papers and other text are judged by criteria that suit them.
@@ -263,7 +268,7 @@ npm install
 npm start
 ```
 
-When the app opens, choose an AI company in **Settings (설정)** and add your API key. The list of available models is loaded with that key.
+When the app opens, choose an AI company in **Settings** and add your API key. The list of available models is loaded with that key.
 
 **Building the app**
 ```
@@ -282,7 +287,7 @@ The app and zip file are created in the `release` folder. If you see a warning t
 - You pay API fees directly to the AI company. Reviewing a small project (about 10 files) with a low-cost model cost about $0.04 to $0.10. Rule execution costs more.
 
 ## Adding your own rules
-Put Markdown files in the folder that opens from "Open skills folder (스킬 폴더 열기)" in Settings, and the agents will follow those rules too. The built-in instructions are in `skills`, and the language and field knowledge is in `skills/knowledge`.
+Put Markdown files in the folder that opens from "Open the skills folder" in Settings, and the agents will follow those rules too. The built-in instructions are in `skills`, and the language and field knowledge is in `skills/knowledge`.
 
 ## Performance: how well does it find bugs?
 ### How it was tested
@@ -294,20 +299,9 @@ Put Markdown files in the folder that opens from "Open skills folder (스킬 폴
 The test projects and hidden bugs were made together with Claude, an AI coding tool.
 
 ### Result: 52 of 60 hidden bugs found (87%)
-![Bar chart of hidden bugs found and missed, by type of bug](docs/performance.png)
+![Bar chart of hidden bugs found and missed, by type of bug](docs/performance-en.png)
 
-Blue squares are bugs that were found and gray squares are bugs that were missed. Orange squares are errors that were found although nobody had hidden them. Each bug is counted under one type, based on its cause. From top to bottom, the types are:
-
-| Type of bug | Example reproduced in a test | Found |
-|---|---|---|
-| Money and number calculation | A fee of 3 won became 0 when an order was filled in parts | 9 of 11 |
-| Files that disagree with each other | Locker 2 on floor 1 was announced as locker 1 on floor 2 | 7 of 9 |
-| Dates and time | Extending by one month from January 31 gave March 3 | 6 of 7 |
-| Old values left over or mixed in | Monday's staff appeared on every day | 6 of 7 |
-| Saving and recovery | A deleted value came back after files were merged | 7 of 7 |
-| Comparisons and conditions | An order at the same price was filled when it should have been refused | 7 of 7 |
-| Simultaneous work and order of processing | 10,000 won paid for two purchases of 7,000 won | 5 of 6 |
-| Canceling, changing and undoing | Money stayed locked after an order was canceled automatically | 5 of 6 |
+Blue squares are bugs that were found and gray squares are bugs that were missed. Orange squares are errors that were found although nobody had hidden them. Each bug is counted under one type, based on its cause.
 
 ### The test projects
 | Project | What it is | Example of a hidden bug | App version | Found |
@@ -342,6 +336,7 @@ These were found in addition to the hidden bugs. The makers of the tests did not
 - These results come from a few small projects and do not show performance in general. The app has not been tested yet on code written by other people.
 
 ## Current limits
+- **Accuracy has not been measured for English reports yet.** All the results above come from reviews in Korean. The review instructions are the same in both languages, and only the language of the output changes.
 - **AI results can change from run to run.** The same material can get a different score.
 - Rule execution has been confirmed in only a small number of tests. It cannot run rules that need a screen, a server or an outside service.
 - The estimated cost is only a guide. It can be further off for large projects, and models with unknown prices show tokens only.
@@ -353,7 +348,7 @@ These were found in addition to the hidden bugs. The makers of the tests did not
 ## Structure
 | Location | Role |
 |---|---|
-| `src/shared` | Criteria, score calculation, charts |
+| `src/shared` | Criteria, score calculation, charts, languages (`lang.ts`, `en.ts`) |
 | `src/main/analyzers` | Rule checks that work without AI |
 | `src/main/ai` | Claude, OpenAI and Gemini connections, agents, skill loading |
 | `src/main/orchestrator.ts` | Order of the review and direction of the agents |

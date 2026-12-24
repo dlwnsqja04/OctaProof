@@ -3,6 +3,7 @@ import { makeFinding, type FindingInput } from '../../shared/scoring.ts';
 import type { Finding, Location } from '../../shared/types.ts';
 import { reachedByTests } from './coverage.ts';
 import { isConfig, isEnvFile, isLockFile, isSource, isTest, type CodeFile, type CodeProject } from '../intake.ts';
+import { say } from '../../shared/lang.ts';
 
 interface Rule extends Omit<FindingInput, 'where' | 'how' | 'evidence' | 'count'> { pattern: RegExp; files?: RegExp; skip?: RegExp }
 
@@ -14,12 +15,13 @@ export const SECRET_PATTERNS: RegExp[] = [
 const PLACEHOLDER = /your|example|sample|placeholder|changeme|xxxx|dummy|test|<|비밀번호|입력/i;
 
 /** AI에 보내거나 화면에 보여주기 전에 비밀 정보를 가린다. */
-export const redact = (text: string) => SECRET_PATTERNS.reduce((value, pattern) => value.replace(pattern, '[가린 비밀 정보]'), text);
+export const hiddenMark = () => say('[가린 비밀 정보]');
+export const redact = (text: string) => SECRET_PATTERNS.reduce((value, pattern) => value.replace(pattern, hiddenMark()), text);
 
 /** 설정 파일은 따옴표 없이 값을 적으므로 이름만 보고 값을 가린다. 환경 변수를 가리키는 값은 그대로 둔다. */
 const CONFIG_SECRET = /^([ \t]*(?:-[ \t]*)?["']?[\w.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)["']?[ \t]*[:=][ \t]*["']?)(?![$<{%]|!)([^\s"'#]{4,})/gim;
 /** 파일 종류에 맞게 비밀 정보를 가린다. AI에 보내는 파일은 반드시 이 함수를 거친다. */
-export const redactFile = (name: string, text: string) => redact(isConfig(name) ? text.replace(CONFIG_SECRET, '$1[가린 비밀 정보]') : text);
+export const redactFile = (name: string, text: string) => redact(isConfig(name) ? text.replace(CONFIG_SECRET, `$1${hiddenMark()}`) : text);
 
 const RULES: Rule[] = [
   { rule: 'sql-concat', criterion: 'security', severity: 'critical', title: 'SQL에 입력값을 그대로 이어 붙임',
@@ -70,7 +72,7 @@ function scanRules(files: CodeFile[]): Finding[] {
         if (where.length < MAX_LOCATIONS) where.push({ file: file.path, line: index + 1 });
       });
     }
-    return count ? [makeFinding({ ...rule, where, evidence, count, how: 'tool' })] : [];
+    return count ? [makeFinding({ ...rule, title: say(rule.title), why: say(rule.why), fix: say(rule.fix), where, evidence, count, how: 'tool' })] : [];
   });
 }
 
@@ -91,12 +93,12 @@ function secrets(project: CodeProject, sources: CodeFile[]): Finding[] {
       if (!where.some((w) => w.file === file.path && w.line === line)) where.push({ file: file.path, line });
     }
   }
-  if (where.length) found.push(makeFinding({ rule: 'secret', criterion: 'security', severity: 'critical', title: '비밀 키나 비밀번호가 코드에 있음', where: where.slice(0, MAX_LOCATIONS), count: where.length, how: 'tool',
-    why: '저장소가 공개되거나 공유되면 바로 악용될 수 있습니다.', fix: '키를 폐기해 새로 발급하고, 코드 밖의 환경 변수로 옮깁니다.' }));
+  if (where.length) found.push(makeFinding({ rule: 'secret', criterion: 'security', severity: 'critical', title: say('비밀 키나 비밀번호가 코드에 있음'), where: where.slice(0, MAX_LOCATIONS), count: where.length, how: 'tool',
+    why: say('저장소가 공개되거나 공유되면 바로 악용될 수 있습니다.'), fix: say('키를 폐기해 새로 발급하고, 코드 밖의 환경 변수로 옮깁니다.') }));
   const env = project.files.filter((f) => isEnvFile(f.path));
   const ignore = project.files.filter((f) => path.basename(f.path) === '.gitignore').map((f) => f.text).join('\n');
-  if (env.length && !/^\s*(\*\*\/|\/)?\.env/m.test(ignore) && sources.length) found.push(makeFinding({ rule: 'env-ignored', criterion: 'security', severity: 'major', title: '.env 파일이 저장소에 올라갈 수 있음', where: env.map((f) => ({ file: f.path })), how: 'tool',
-    why: '.gitignore에 없어서 비밀 정보가 함께 공유될 수 있습니다.', fix: '.gitignore에 .env를 추가합니다.' }));
+  if (env.length && !/^\s*(\*\*\/|\/)?\.env/m.test(ignore) && sources.length) found.push(makeFinding({ rule: 'env-ignored', criterion: 'security', severity: 'major', title: say('.env 파일이 저장소에 올라갈 수 있음'), where: env.map((f) => ({ file: f.path })), how: 'tool',
+    why: say('.gitignore에 없어서 비밀 정보가 함께 공유될 수 있습니다.'), fix: say('.gitignore에 .env를 추가합니다.') }));
   return found;
 }
 
@@ -130,7 +132,7 @@ export function findFunctions(file: CodeFile): FunctionInfo[] {
     for (let end = index; end < file.lines.length; end++) {
       const clean = file.lines[end].replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '').replace(/\/\/.*/, '');
       for (const char of clean) { if (char === '{') { depth++; opened = true; } else if (char === '}') depth--; }
-      if (opened && depth <= 0) { result.push({ file: file.path, name: match.slice(1).find(Boolean) ?? '이름 없음', line: index + 1, length: end - index + 1 }); break; }
+      if (opened && depth <= 0) { result.push({ file: file.path, name: match.slice(1).find(Boolean) ?? say('이름 없음'), line: index + 1, length: end - index + 1 }); break; }
       if (!opened && end - index > 8) break;
     }
   });
@@ -147,16 +149,16 @@ function quality(files: CodeFile[]): Finding[] {
   const found: Finding[] = [];
   const add = (input: Omit<FindingInput, 'criterion' | 'how'>) => found.push(makeFinding({ ...input, criterion: 'quality', how: 'tool' }));
   const long = code.flatMap(findFunctions).filter((f) => f.length > (/\.(tsx|jsx)$/.test(f.file) && /^[A-Z]/.test(f.name) ? LONG_COMPONENT : LONG_FUNCTION)).sort((a, b) => b.length - a.length);
-  if (long.length) add({ rule: 'long-function', severity: long[0].length > 200 ? 'major' : 'minor', title: `너무 긴 함수 ${long.length}개`, where: long.slice(0, MAX_LOCATIONS), count: long.length, evidence: `가장 긴 함수: ${long[0].name} (${long[0].length}줄)`, why: '한 함수가 여러 일을 하면 이해하고 고치기 어렵습니다.', fix: '계산, 저장, 화면 처리처럼 역할별로 나눕니다.' });
+  if (long.length) add({ rule: 'long-function', severity: long[0].length > 200 ? 'major' : 'minor', title: say`너무 긴 함수 ${long.length}개`, where: long.slice(0, MAX_LOCATIONS), count: long.length, evidence: say`가장 긴 함수: ${long[0].name} (${long[0].length}줄)`, why: say('한 함수가 여러 일을 하면 이해하고 고치기 어렵습니다.'), fix: say('계산, 저장, 화면 처리처럼 역할별로 나눕니다.') });
   const big = code.filter((f) => f.lines.length > LONG_FILE).sort((a, b) => b.lines.length - a.lines.length);
-  if (big.length) add({ rule: 'long-file', severity: big[0].lines.length > 1000 ? 'major' : 'minor', title: `너무 긴 파일 ${big.length}개`, where: big.slice(0, MAX_LOCATIONS).map((f) => ({ file: f.path })), count: big.length, evidence: `${big[0].path}: ${big[0].lines.length}줄`, why: '관련 없는 코드가 한곳에 모여 있을 가능성이 큽니다.', fix: '기능별 파일로 나눕니다.' });
+  if (big.length) add({ rule: 'long-file', severity: big[0].lines.length > 1000 ? 'major' : 'minor', title: say`너무 긴 파일 ${big.length}개`, where: big.slice(0, MAX_LOCATIONS).map((f) => ({ file: f.path })), count: big.length, evidence: say`${big[0].path}: ${big[0].lines.length}줄`, why: say('관련 없는 코드가 한곳에 모여 있을 가능성이 큽니다.'), fix: say('기능별 파일로 나눕니다.') });
   const duplicates = findDuplicates(code);
-  if (duplicates.length) add({ rule: 'duplicate', severity: duplicates.length >= 5 ? 'major' : 'minor', title: `반복된 코드 ${duplicates.length}곳`, where: duplicates.slice(0, MAX_LOCATIONS), count: duplicates.length, why: '한쪽만 고치면 동작이 서로 달라집니다.', fix: '공통 함수로 합칩니다.' });
+  if (duplicates.length) add({ rule: 'duplicate', severity: duplicates.length >= 5 ? 'major' : 'minor', title: say`반복된 코드 ${duplicates.length}곳`, where: duplicates.slice(0, MAX_LOCATIONS), count: duplicates.length, why: say('한쪽만 고치면 동작이 서로 달라집니다.'), fix: say('공통 함수로 합칩니다.') });
   const deep = code.flatMap((file) => file.lines.flatMap((line, index) => {
     const indent = /^( +|\t+)\S/.exec(line)?.[1];
     return indent && /^\s*(if|for|while|switch|elif)\b/.test(line) && (indent[0] === '\t' ? indent.length : indent.length / indentUnit(file)) >= 6 && !/\.(tsx|jsx|vue)$/.test(file.path) ? [{ file: file.path, line: index + 1 }] : [];
   }));
-  if (deep.length) add({ rule: 'deep-nesting', severity: 'minor', title: '조건문과 반복문이 깊게 겹쳐 있음', where: deep.slice(0, MAX_LOCATIONS), count: deep.length, why: '실행 흐름을 따라가기 어렵습니다.', fix: '먼저 빠져나가는 조건을 쓰거나 함수로 나눕니다.' });
+  if (deep.length) add({ rule: 'deep-nesting', severity: 'minor', title: say('조건문과 반복문이 깊게 겹쳐 있음'), where: deep.slice(0, MAX_LOCATIONS), count: deep.length, why: say('실행 흐름을 따라가기 어렵습니다.'), fix: say('먼저 빠져나가는 조건을 쓰거나 함수로 나눕니다.') });
   return found;
 }
 
@@ -186,7 +188,7 @@ function stability(files: CodeFile[]): Finding[] {
     if (!/\.(tsx?|jsx?|mjs|cjs|vue|svelte)$/.test(file.path) || /\bcatch\b|\.ok\b|onError|useQuery|useSWR/.test(file.text)) continue;
     file.lines.forEach((line, index) => { if (/\b(await\s+)?(fetch|axios(\.\w+)?)\s*\(/.test(line) && !COMMENT.test(line)) where.push({ file: file.path, line: index + 1 }); });
   }
-  return where.length ? [makeFinding({ rule: 'network-error', criterion: 'stability', severity: 'major', title: `네트워크 오류를 처리하지 않은 요청 ${where.length}개`, where: where.slice(0, MAX_LOCATIONS), count: where.length, how: 'tool', why: '연결이 끊기거나 서버 오류가 나도 사용자가 이유를 알 수 없습니다.', fix: '요청 공통 함수에 응답 확인, 오류 안내, 재시도를 넣습니다.' })] : [];
+  return where.length ? [makeFinding({ rule: 'network-error', criterion: 'stability', severity: 'major', title: say`네트워크 오류를 처리하지 않은 요청 ${where.length}개`, where: where.slice(0, MAX_LOCATIONS), count: where.length, how: 'tool', why: say('연결이 끊기거나 서버 오류가 나도 사용자가 이유를 알 수 없습니다.'), fix: say('요청 공통 함수에 응답 확인, 오류 안내, 재시도를 넣습니다.') })] : [];
 }
 
 function tests(project: CodeProject, sources: CodeFile[]): Finding[] {
@@ -195,8 +197,8 @@ function tests(project: CodeProject, sources: CodeFile[]): Finding[] {
   const add = (input: Omit<FindingInput, 'criterion' | 'how'>) => makeFinding({ ...input, criterion: 'tests', how: 'tool' });
   if (!testFiles.length) {
     if (project.single) return [];
-    return [add({ rule: 'no-tests', severity: 'critical', title: '자동 테스트가 없음', where: [], why: '코드를 고칠 때마다 직접 다시 확인해야 하고, 기존 기능이 깨져도 알기 어렵습니다.', fix: '가장 중요한 기능부터 정상 상황과 실패 상황 테스트를 하나씩 추가합니다.' }),
-      add({ rule: 'no-failure-tests', severity: 'critical', title: '실패 상황을 확인하는 테스트가 없음', where: [], why: '잘못된 입력이나 권한 없는 요청에서 어떻게 되는지 보장할 수 없습니다.', fix: '빈 값, 잘못된 값, 권한 없는 사용자 상황을 테스트합니다.' })];
+    return [add({ rule: 'no-tests', severity: 'critical', title: say('자동 테스트가 없음'), where: [], why: say('코드를 고칠 때마다 직접 다시 확인해야 하고, 기존 기능이 깨져도 알기 어렵습니다.'), fix: say('가장 중요한 기능부터 정상 상황과 실패 상황 테스트를 하나씩 추가합니다.') }),
+      add({ rule: 'no-failure-tests', severity: 'critical', title: say('실패 상황을 확인하는 테스트가 없음'), where: [], why: say('잘못된 입력이나 권한 없는 요청에서 어떻게 되는지 보장할 수 없습니다.'), fix: say('빈 값, 잘못된 값, 권한 없는 사용자 상황을 테스트합니다.') })];
   }
   const found: Finding[] = [];
   const logic = sources.filter((f) => /\.(tsx?|jsx?|mjs|cjs|py|java|kt|go|rb|php|cs|dart|swift|vue)$/.test(f.path) && f.lines.length > 15);
@@ -206,18 +208,18 @@ function tests(project: CodeProject, sources: CodeFile[]): Finding[] {
   const share = 1 - untested.length / Math.max(1, logic.length);
   if (reached.size && logic.length >= 5 && share < 0.5) {
     found.push(add({
-      rule: 'few-tests', severity: share < 0.1 ? 'critical' : share < 0.3 ? 'major' : 'minor', title: '테스트가 불러 쓰지 않는 코드가 많음',
+      rule: 'few-tests', severity: share < 0.1 ? 'critical' : share < 0.3 ? 'major' : 'minor', title: say('테스트가 불러 쓰지 않는 코드가 많음'),
       where: untested.toSorted((x, y) => y.lines.length - x.lines.length).slice(0, MAX_LOCATIONS).map((f) => ({ file: f.path })),
-      evidence: `코드 파일 ${logic.length}개 중 테스트가 불러 쓰는 파일 ${logic.length - untested.length}개`,
-      why: '이 파일들은 기능이 깨져도 테스트가 알려 주지 못합니다.', fix: '돈, 권한, 데이터 저장을 다루는 코드부터 테스트를 추가합니다.',
+      evidence: say`코드 파일 ${logic.length}개 중 테스트가 불러 쓰는 파일 ${logic.length - untested.length}개`,
+      why: say('이 파일들은 기능이 깨져도 테스트가 알려 주지 못합니다.'), fix: say('돈, 권한, 데이터 저장을 다루는 코드부터 테스트를 추가합니다.'),
     }));
   }
   // 테스트 틀 없이 직접 만든 확인 함수(check, 예외 던지기)로 결과를 확인하는 테스트와, 테스트를 돕기만 하는 파일은 세지 않는다.
   const empty = testFiles.filter((f) => DEFINES_TESTS.test(f.text) && !CHECKS_RESULT.test(f.text));
-  if (empty.length) found.push(add({ rule: 'no-assert', severity: 'major', title: '결과를 확인하지 않는 테스트가 있음', where: empty.slice(0, MAX_LOCATIONS).map((f) => ({ file: f.path })), count: empty.length, why: '기능이 깨져도 항상 통과합니다.', fix: '기대하는 결과를 확인하는 코드를 넣습니다.' }));
+  if (empty.length) found.push(add({ rule: 'no-assert', severity: 'major', title: say('결과를 확인하지 않는 테스트가 있음'), where: empty.slice(0, MAX_LOCATIONS).map((f) => ({ file: f.path })), count: empty.length, why: say('기능이 깨져도 항상 통과합니다.'), fix: say('기대하는 결과를 확인하는 코드를 넣습니다.') }));
   const skipped = testFiles.flatMap((f) => f.lines.flatMap((line, i) => /\b(it|test|describe)\.skip\(|\bx(it|describe)\(|@Disabled|@pytest\.mark\.skip/.test(line) ? [{ file: f.path, line: i + 1 }] : []));
-  if (skipped.length) found.push(add({ rule: 'skipped-tests', severity: 'minor', title: `건너뛰는 테스트 ${skipped.length}개`, where: skipped.slice(0, MAX_LOCATIONS), count: skipped.length, why: '확인하지 않는 기능이 숨어 있습니다.', fix: '고쳐서 다시 켜거나 필요 없으면 지웁니다.' }));
-  if (!testFiles.some((f) => /throw|error|invalid|fail|reject|wrong|unauthor|forbidden|40\d|refus|den(y|ied)|raises|assertFalse|toBe\(false\)|\bok["']?\s*[:=]\s*false|실패|잘못|오류|거절|거부|없/i.test(f.text))) found.push(add({ rule: 'no-failure-tests', severity: 'major', title: '실패 상황을 확인하는 테스트가 없음', where: [], why: '잘못된 입력이나 권한 없는 요청에서 어떻게 되는지 보장할 수 없습니다.', fix: '빈 값, 잘못된 값, 권한 없는 사용자 상황을 테스트합니다.' }));
+  if (skipped.length) found.push(add({ rule: 'skipped-tests', severity: 'minor', title: say`건너뛰는 테스트 ${skipped.length}개`, where: skipped.slice(0, MAX_LOCATIONS), count: skipped.length, why: say('확인하지 않는 기능이 숨어 있습니다.'), fix: say('고쳐서 다시 켜거나 필요 없으면 지웁니다.') }));
+  if (!testFiles.some((f) => /throw|error|invalid|fail|reject|wrong|unauthor|forbidden|40\d|refus|den(y|ied)|raises|assertFalse|toBe\(false\)|\bok["']?\s*[:=]\s*false|실패|잘못|오류|거절|거부|없/i.test(f.text))) found.push(add({ rule: 'no-failure-tests', severity: 'major', title: say('실패 상황을 확인하는 테스트가 없음'), where: [], why: say('잘못된 입력이나 권한 없는 요청에서 어떻게 되는지 보장할 수 없습니다.'), fix: say('빈 값, 잘못된 값, 권한 없는 사용자 상황을 테스트합니다.') }));
   return found;
 }
 
@@ -239,9 +241,9 @@ function performance(project: CodeProject, sources: CodeFile[]): Finding[] {
       if (queriesDatabase(next)) { loops.push({ file: file.path, line: i + 1 }); break; }
     }
   });
-  if (loops.length) found.push(makeFinding({ rule: 'query-in-loop', criterion: 'performance', severity: 'major', title: '반복문 안에서 DB를 조회함', where: loops.slice(0, MAX_LOCATIONS), count: loops.length, how: 'tool', why: '데이터 수만큼 조회가 늘어 목록이 커질수록 느려집니다.', fix: 'JOIN이나 IN 조건으로 한 번에 조회합니다.' }));
+  if (loops.length) found.push(makeFinding({ rule: 'query-in-loop', criterion: 'performance', severity: 'major', title: say('반복문 안에서 DB를 조회함'), where: loops.slice(0, MAX_LOCATIONS), count: loops.length, how: 'tool', why: say('데이터 수만큼 조회가 늘어 목록이 커질수록 느려집니다.'), fix: say('JOIN이나 IN 조건으로 한 번에 조회합니다.') }));
   const heavy = project.assets.filter((a) => a.size > 1024 * 1024 && !a.path.endsWith('.mp4')).sort((a, b) => b.size - a.size);
-  if (heavy.length) found.push(makeFinding({ rule: 'large-image', criterion: 'performance', severity: 'minor', title: `1MB가 넘는 이미지 ${heavy.length}개`, where: heavy.slice(0, MAX_LOCATIONS).map((a) => ({ file: a.path })), count: heavy.length, how: 'tool', evidence: `${heavy[0].path}: ${(heavy[0].size / 1048576).toFixed(1)}MB`, why: '화면이 늦게 뜨고 데이터 사용량이 늘어납니다.', fix: '화면 크기에 맞게 줄이고 WebP 같은 형식으로 바꿉니다.' }));
+  if (heavy.length) found.push(makeFinding({ rule: 'large-image', criterion: 'performance', severity: 'minor', title: say`1MB가 넘는 이미지 ${heavy.length}개`, where: heavy.slice(0, MAX_LOCATIONS).map((a) => ({ file: a.path })), count: heavy.length, how: 'tool', evidence: `${heavy[0].path}: ${(heavy[0].size / 1048576).toFixed(1)}MB`, why: say('화면이 늦게 뜨고 데이터 사용량이 늘어납니다.'), fix: say('화면 크기에 맞게 줄이고 WebP 같은 형식으로 바꿉니다.') }));
   return found;
 }
 
@@ -255,10 +257,10 @@ export function analyzeCode(project: CodeProject): { findings: Finding[]; streng
   const findings = [...secrets(project, sources), ...scanRules(sources), ...quality(sources), ...stability(sources), ...tests(project, sources), ...performance(project, sources)];
   const strengths: { title: string; where: string }[] = [];
   const testCount = project.files.filter((f) => isSource(f) && isTest(f)).length;
-  if (testCount) strengths.push({ title: '자동 테스트를 갖추고 있음', where: `테스트 파일 ${testCount}개` });
-  if (!findings.some((f) => f.criterion === 'security')) strengths.push({ title: '대표적인 보안 위험 패턴이 없음', where: `코드 파일 ${sources.length}개 확인` });
-  if (sources.length >= 10 && !findings.some((f) => /long|duplicate|deep/.test(f.fingerprint))) strengths.push({ title: '함수와 파일 크기가 적당함', where: `코드 파일 ${sources.length}개 확인` });
+  if (testCount) strengths.push({ title: say('자동 테스트를 갖추고 있음'), where: say`테스트 파일 ${testCount}개` });
+  if (!findings.some((f) => f.criterion === 'security')) strengths.push({ title: say('대표적인 보안 위험 패턴이 없음'), where: say`코드 파일 ${sources.length}개 확인` });
+  if (sources.length >= 10 && !findings.some((f) => /long|duplicate|deep/.test(f.fingerprint))) strengths.push({ title: say('함수와 파일 크기가 적당함'), where: say`코드 파일 ${sources.length}개 확인` });
   const readme = project.files.find((f) => /^readme\.md$/i.test(f.path) && f.text.length > 500);
-  if (readme) strengths.push({ title: '프로젝트 설명서가 있음', where: readme.path });
+  if (readme) strengths.push({ title: say('프로젝트 설명서가 있음'), where: readme.path });
   return { findings, strengths };
 }
