@@ -4,7 +4,7 @@
   "version": "1.6.1",
   "description": "프로그램, 코드, 기획서, 글을 근거와 함께 평가하는 데스크톱 QA 에이전트",
   "author": "준범",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "main": "dist/main/index.cjs",
   "scripts": {
