@@ -186,6 +186,9 @@ npm run package:win        # 윈도우
 
 Electron, React, TypeScript로 만들었습니다.
 
+## 라이선스
+[MIT 라이선스](LICENSE)입니다. 저작권 표시와 라이선스 글을 남기면 누구나 쓰고, 고치고, 나눌 수 있습니다.
+
 ---
 
 # OctaProof (English)
@@ -373,3 +376,6 @@ These were found in addition to the hidden bugs. The makers of the tests did not
 | `skills/knowledge` | Knowledge by language and field |
 
 Built with Electron, React and TypeScript.
+
+## License
+Released under the [MIT License](LICENSE). You may use, change and share it as long as you keep the copyright and license notice.
